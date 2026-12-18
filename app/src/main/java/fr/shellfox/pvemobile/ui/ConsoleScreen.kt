@@ -3,7 +3,12 @@ package fr.shellfox.pvemobile.ui
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.net.http.SslError
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -107,8 +112,7 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                             WebView(context).apply {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
-                                settings.useWideViewPort = true
-                                settings.loadWithOverviewMode = true
+                                setBackgroundColor(android.graphics.Color.BLACK)
                                 settings.mediaPlaybackRequiresUserGesture = true
                                 webViewClient = object : WebViewClient() {
                                     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -117,8 +121,26 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                         if (cert != null && pin != null && sha256Fingerprint(cert).equals(pin, true)) handler.proceed()
                                         else { handler.cancel(); webError = "Certificat refusé : teste d'abord la connexion dans la fiche du serveur pour l'approuver." }
                                     }
+                                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
+                                        if (request.isForMainFrame || request.url.path?.contains("termproxy") == true || request.url.path?.contains("vncproxy") == true)
+                                            webError = "Erreur ${resp.statusCode} ${resp.reasonPhrase ?: ""} sur ${request.url.path}" +
+                                                if (resp.statusCode == 401 || resp.statusCode == 403) " : droits insuffisants (le shell du nœud est réservé à root@pam)." else ""
+                                    }
+                                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                        if (request.isForMainFrame) webError = "Connexion impossible : ${error.description}"
+                                    }
                                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                                         request.url.host != Uri.parse(server.baseUrl).host
+                                }
+                                webChromeClient = object : WebChromeClient() {
+                                    // Le terminal de Proxmox signale ses erreurs par alert() : on les affiche au lieu de les perdre.
+                                    override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
+                                        webError = message; result.confirm(); return true
+                                    }
+                                    override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                                        if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) android.util.Log.w("PveConsole", m.message())
+                                        return true
+                                    }
                                 }
                                 loadUrl(url)
                                 webView = this

@@ -164,7 +164,7 @@ fun GuestScreen(
                             (data.config.str("net0"))?.let { KeyValue("net0", it.take(70)) }
                             data.config.str("onboot")?.let { KeyValue("Au démarrage", if (it == "1") "oui" else "non") }
                             st.str("lock")?.let { KeyValue("Verrou", it) }
-                            data.config.str("description")?.takeIf { it.isNotBlank() }?.let { KeyValue("Notes", it.take(200)) }
+                            data.config.str("description")?.let { notesText(it) }?.takeIf { it.isNotBlank() }?.let { KeyValue("Notes", it.take(400)) }
                         }
                     }
 
@@ -316,4 +316,12 @@ private fun ActionChip(label: String, icon: ImageVector, tint: androidx.compose.
         label = { Text(label) },
         leadingIcon = { Icon(icon, null, tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant) },
     )
+}
+
+
+/** Les notes Proxmox sont en Markdown avec du HTML (ex. community-scripts) : on n'en garde que le texte lisible. */
+internal fun notesText(raw: String): String {
+    val noImg = raw.replace(Regex("(?is)<img[^>]*>"), "")
+    val text = androidx.core.text.HtmlCompat.fromHtml(noImg.replace("\n", "<br>"), androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT).toString()
+    return text.replace(Regex("[*_#`>]+"), "").lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
 }
