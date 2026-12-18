@@ -21,6 +21,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -62,11 +65,18 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit) {
+    var showAbout by remember { mutableStateOf(false) }
+    if (showAbout) AboutDialog(onDismiss = { showAbout = false })
     val store = ServerStore.get(LocalContext.current)
     val servers by store.servers.collectAsState()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Serveurs Proxmox") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Serveurs Proxmox") },
+                actions = { IconButton(onClick = { showAbout = true }) { Icon(Icons.Outlined.Info, "À propos") } },
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(onClick = { onEdit(null) }) { Icon(Icons.Default.Add, "Ajouter") }
         },
@@ -255,4 +265,27 @@ fun ServerEditScreen(serverId: String?, onBack: () -> Unit) {
             onDismiss = { confirmDelete = false },
         )
     }
+}
+
+
+@Composable
+fun AboutDialog(onDismiss: () -> Unit) {
+    val uri = LocalUriHandler.current
+    val ctx = LocalContext.current
+    val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("PVE Mobile $version") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Client Android open source pour Proxmox VE, par ShellFox. Appli non officielle, sans lien avec Proxmox Server Solutions GmbH.")
+                Text("Aucune donnée n'est envoyée au développeur : l'appli ne parle qu'à vos serveurs.", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { uri.openUri("https://shellfox.fr/confidentialite-pve-mobile/") }) { Text("Politique de confidentialité") }
+                TextButton(onClick = { uri.openUri("https://github.com/ShellFox-World/pve-mobile") }) { Text("Code source (GPL-3.0)") }
+                TextButton(onClick = { uri.openUri("https://shellfox.fr") }) { Text("shellfox.fr") }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
+    )
 }
