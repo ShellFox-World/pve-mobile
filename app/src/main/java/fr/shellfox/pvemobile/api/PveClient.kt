@@ -229,6 +229,27 @@ class PveClient(private val server: ServerConfig) {
     suspend fun taskLog(node: String, upid: String): List<String> =
         get("/nodes/$node/tasks/${enc(upid)}/log", mapOf("limit" to "5000")).objects().map { it.str("t") ?: "" }
 
+
+
+    // ---------- Terminal (termproxy + websocket) ----------
+
+    data class TermTicket(val port: Int, val ticket: String, val user: String)
+
+    /** path : "/nodes/{node}" (shell du nœud) ou "/nodes/{node}/lxc/{vmid}" */
+    suspend fun termProxy(path: String): TermTicket {
+        val d = post("$path/termproxy").asObj()
+        return TermTicket(d.str("port")!!.toInt(), d.str("ticket")!!, d.str("user") ?: server.username)
+    }
+
+    suspend fun openTerminal(path: String, t: TermTicket, listener: okhttp3.WebSocketListener): okhttp3.WebSocket {
+        val u = url("$path/vncwebsocket", mapOf("port" to t.port.toString(), "vncticket" to t.ticket))
+        val wsUrl = u.toString().replaceFirst("https://", "wss://")
+        val b = Request.Builder().url(wsUrl)
+        authorize(b, write = false)
+        val ws = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build()
+        return withContext(Dispatchers.IO) { ws.newWebSocket(b.build(), listener) }
+    }
+
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     companion object {

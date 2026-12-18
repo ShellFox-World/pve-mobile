@@ -24,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import fr.shellfox.pvemobile.api.GuestType
 import fr.shellfox.pvemobile.ui.ConsoleScreen
+import fr.shellfox.pvemobile.ui.TerminalScreen
 import fr.shellfox.pvemobile.ui.DashboardScreen
 import fr.shellfox.pvemobile.ui.GuestScreen
 import fr.shellfox.pvemobile.ui.NodeScreen
@@ -115,7 +116,9 @@ fun AppNav() {
             arguments = listOf(navArgument("vmid") { type = NavType.IntType }),
         ) { e ->
             val a = e.arguments!!
-            ConsoleScreen(a.getString("sid")!!, a.getString("node")!!, a.getString("kind")!!, a.getInt("vmid"), onBack = back)
+            val kind = a.getString("kind")!!
+            if (kind == "kvm") ConsoleScreen(a.getString("sid")!!, a.getString("node")!!, kind, a.getInt("vmid"), onBack = back)
+            else TerminalScreen(a.getString("sid")!!, a.getString("node")!!, kind, a.getInt("vmid"), onBack = back)
         }
     }
 }

@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="xterm.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0f14; overflow: hidden; }
+  #t { position: absolute; inset: 4px; }
+</style>
+</head><body>
+<div id="t"></div>
+<script src="xterm.js"></script>
+<script src="addon-fit.js"></script>
+<script>
+  // Terminal local de PVE Mobile : les octets passent par l'appli (pont Android), pas par une page de Proxmox.
+  const term = new Terminal({
+    cursorBlink: true, fontSize: 13, scrollback: 3000, convertEol: false,
+    fontFamily: 'monospace',
+    theme: { background: '#0d0f14', foreground: '#e6e6e6', cursor: '#f26b1d' }
+  });
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  term.open(document.getElementById('t'));
+  const dec = (b64) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  window.termWrite = (b64) => term.write(dec(b64));
+  window.termText = (s) => term.write(s);
+  window.termFocus = () => term.focus();
+  window.termFit = () => { try { fit.fit(); } catch (e) {} };
+  term.onData(d => Android.input(d));
+  term.onResize(s => Android.resize(s.cols, s.rows));
+  window.addEventListener('resize', () => setTimeout(window.termFit, 50));
+  document.body.addEventListener('click', () => term.focus());
+  requestAnimationFrame(() => { window.termFit(); Android.ready(term.cols, term.rows); });
+</script>
+</body></html>
