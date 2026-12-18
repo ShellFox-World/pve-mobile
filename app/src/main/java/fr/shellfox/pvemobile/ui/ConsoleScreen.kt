@@ -14,6 +14,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -121,6 +123,13 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                         if (cert != null && pin != null && sha256Fingerprint(cert).equals(pin, true)) handler.proceed()
                                         else { handler.cancel(); webError = "Certificat refusé : teste d'abord la connexion dans la fiche du serveur pour l'approuver." }
                                     }
+                                    override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) {
+                                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(NO_WEBGL_JS, null)
+                                    }
+                                    override fun onPageFinished(view: WebView, u: String?) {
+                                        // recalcule la taille du terminal une fois la page affichée
+                                        view.evaluateJavascript("setTimeout(function(){window.dispatchEvent(new Event('resize'))},600)", null)
+                                    }
                                     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
                                         if (request.isForMainFrame || request.url.path?.contains("termproxy") == true || request.url.path?.contains("vncproxy") == true)
                                             webError = "Erreur ${resp.statusCode} ${resp.reasonPhrase ?: ""} sur ${request.url.path}" +
@@ -131,6 +140,12 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                     }
                                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                                         request.url.host != Uri.parse(server.baseUrl).host
+                                }
+                                // Le terminal de Proxmox active WebGL dès que le navigateur l'annonce ; dans la WebView
+                                // Android le rendu WebGL reste noir. On masque WebGL pour forcer le rendu DOM classique.
+                                val origin = Uri.parse(server.baseUrl).let { u -> "${u.scheme}://${u.host}" + if (u.port > 0) ":${u.port}" else "" }
+                                if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                                    WebViewCompat.addDocumentStartJavaScript(this, NO_WEBGL_JS, setOf(origin))
                                 }
                                 webChromeClient = object : WebChromeClient() {
                                     // Le terminal de Proxmox signale ses erreurs par alert() : on les affiche au lieu de les perdre.
@@ -176,3 +191,6 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
         }
     }
 }
+
+
+private const val NO_WEBGL_JS = """(function(){var g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,o){if(/webgl/i.test(String(t)))return null;return g.apply(this,arguments);};})();"""
