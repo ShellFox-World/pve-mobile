@@ -1,0 +1,280 @@
+package fr.shellfox.pvemobile.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import fr.shellfox.pvemobile.api.PveClient
+import fr.shellfox.pvemobile.api.PveTask
+import fr.shellfox.pvemobile.api.Resource
+import fr.shellfox.pvemobile.data.ServerConfig
+import fr.shellfox.pvemobile.data.ServerStore
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+
+data class Overview(val resources: List<Resource>, val tasks: List<PveTask>)
+
+@Composable
+fun rememberServer(serverId: String): ServerConfig? {
+    val store = ServerStore.get(LocalContext.current)
+    val servers by store.servers.collectAsState()
+    return servers.firstOrNull { it.id == serverId }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardScreen(
+    serverId: String,
+    onBack: () -> Unit,
+    onNode: (String) -> Unit,
+    onGuest: (Resource) -> Unit,
+    onTask: (PveTask) -> Unit,
+) {
+    val server = rememberServer(serverId) ?: return
+    val client = remember(server) { PveClient(server) }
+    val state = rememberLoader(server) {
+        coroutineScope {
+            val r = async { client.resources() }
+            val t = async { runCatching { client.clusterTasks() }.getOrDefault(emptyList()) }
+            Overview(r.await(), t.await())
+        }
+    }
+    LaunchedEffect(state) {
+        while (true) { delay(10_000); if (state.error == null) state.refresh() }
+    }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val tabs = listOf("Nœuds", "Invités", "Stockage", "Tâches")
+
+    Scaffold(
+        topBar = {
+            Column {
+                TopAppBar(
+                    title = { Text(server.label) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                )
+                PrimaryTabRow(selectedTabIndex = tab) {
+                    tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+                }
+            }
+        },
+    ) { pad ->
+        PullToRefreshBox(
+            isRefreshing = state.loading && state.data != null,
+            onRefresh = { state.refresh() },
+            modifier = Modifier.fillMaxSize().padding(pad),
+        ) {
+            val data = state.data
+            val err = state.error
+            when {
+                err != null && data == null -> ErrorPanel(err, server) { state.refresh() }
+                data == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                else -> when (tab) {
+                    0 -> NodesTab(data.resources, onNode)
+                    1 -> GuestsTab(data.resources, onGuest)
+                    2 -> StorageTab(data.resources)
+                    else -> TasksList(data.tasks, onTask)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NodesTab(res: List<Resource>, onNode: (String) -> Unit) {
+    val nodes = res.filter { it.type == "node" }.sortedBy { it.name }
+    val guests = res.filter { it.type == "qemu" || it.type == "lxc" }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
+        items(nodes, key = { it.id }) { n ->
+            Card(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable { onNode(n.name) },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StatusDot(n.status)
+                        Spacer(Modifier.width(8.dp))
+                        Text(n.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        val g = guests.filter { it.node == n.name && !it.template }
+                        Text("${g.count { it.isRunning }}/${g.size} actifs", style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (n.isRunning) {
+                        UsageBar("CPU (${n.maxcpu} cœurs)", n.cpu.toFloat(), pct(n.cpu))
+                        UsageBar("RAM", frac(n.mem, n.maxmem), "${bytes(n.mem)} / ${bytes(n.maxmem)}")
+                        UsageBar("Disque racine", frac(n.disk, n.maxdisk), "${bytes(n.disk)} / ${bytes(n.maxdisk)}")
+                        Text("Uptime ${uptime(n.uptime)}", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text("Hors ligne", color = Red, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun frac(a: Long, b: Long) = if (b <= 0) 0f else a.toFloat() / b
+
+@Composable
+private fun GuestsTab(res: List<Resource>, onGuest: (Resource) -> Unit) {
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val all = res.filter { it.type == "qemu" || it.type == "lxc" }.sortedBy { it.vmid }
+    val shown = all.filter {
+        when (filter) { 1 -> it.isRunning; 2 -> !it.isRunning && !it.template; 3 -> it.template; else -> true }
+    }.filter {
+        query.isBlank() || it.name.contains(query, true) || it.vmid.toString().contains(query) || it.tags.contains(query, true)
+    }
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            query, { query = it }, singleLine = true, placeholder = { Text("Nom, VMID, tag…") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Tous ${all.size}", "Actifs", "Arrêtés", "Modèles").forEachIndexed { i, l ->
+                FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) })
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
+            items(shown, key = { it.id }) { g -> GuestRow(g) { onGuest(g) } }
+        }
+    }
+}
+
+@Composable
+fun GuestRow(g: Resource, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (g.type == "lxc") Icons.Default.Inventory2 else Icons.Default.Computer, null,
+            tint = statusColor(if (g.template) "template" else g.status).takeIf { !g.template } ?: Grey,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${g.vmid} · ${g.name}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = buildString {
+                append(g.guestType.label); append(" · "); append(g.node)
+                if (g.isRunning) { append(" · CPU "); append(pct(g.cpu)); append(" · "); append(bytes(g.mem)) }
+                else if (g.template) append(" · modèle") else { append(" · "); append(g.status) }
+                if (g.tags.isNotBlank()) { append(" · #"); append(g.tags.replace(";", " #")) }
+            }
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun StorageTab(res: List<Resource>) {
+    val st = res.filter { it.type == "storage" }.sortedWith(compareBy({ it.node }, { it.storage }))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
+        items(st, key = { it.id }) { s ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Storage, null, tint = statusColor(s.status))
+                    Spacer(Modifier.width(10.dp))
+                    Text("${s.storage} @ ${s.node}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                }
+                if (s.maxdisk > 0) UsageBar("", frac(s.disk, s.maxdisk), "${bytes(s.disk)} / ${bytes(s.maxdisk)}")
+                else Text(s.status, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+fun TasksList(tasks: List<PveTask>, onTask: (PveTask) -> Unit) {
+    if (tasks.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Aucune tâche récente") }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
+        items(tasks, key = { it.upid }) { t -> TaskRow(t) { onTask(t) } }
+    }
+}
+
+@Composable
+fun TaskRow(t: PveTask, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when {
+            t.running -> Icon(Icons.Default.Sync, null, tint = MaterialTheme.colorScheme.primary)
+            t.ok -> Icon(Icons.Default.CheckCircle, null, tint = Green)
+            else -> Icon(Icons.Default.Error, null, tint = Red)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(taskLabel(t), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${t.node} · ${t.user} · ${date(t.starttime)}" + (if (!t.running && !t.ok) " · ${t.status}" else ""),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private val taskNames = mapOf(
+    "qmstart" to "Démarrage VM", "qmstop" to "Arrêt forcé VM", "qmshutdown" to "Extinction VM",
+    "qmreboot" to "Redémarrage VM", "qmsuspend" to "Suspension VM", "qmresume" to "Reprise VM",
+    "vzstart" to "Démarrage CT", "vzstop" to "Arrêt forcé CT", "vzshutdown" to "Extinction CT",
+    "vzreboot" to "Redémarrage CT", "vzdump" to "Sauvegarde", "qmsnapshot" to "Snapshot VM",
+    "vzsnapshot" to "Snapshot CT", "qmrollback" to "Restauration snapshot VM", "vzrollback" to "Restauration snapshot CT",
+    "qmdelsnapshot" to "Suppression snapshot VM", "vzdelsnapshot" to "Suppression snapshot CT",
+    "vncproxy" to "Console VNC", "vncshell" to "Shell", "termproxy" to "Terminal",
+    "aptupdate" to "Mise à jour des paquets", "startall" to "Démarrage global", "stopall" to "Arrêt global",
+    "qmigrate" to "Migration VM", "vzmigrate" to "Migration CT", "imgcopy" to "Copie d'image",
+)
+
+fun taskLabel(t: PveTask) = (taskNames[t.type] ?: t.type) + (if (t.id.isNotBlank()) " ${t.id}" else "")

@@ -1,0 +1,121 @@
+package fr.shellfox.pvemobile
+
+import android.Manifest
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import fr.shellfox.pvemobile.api.GuestType
+import fr.shellfox.pvemobile.ui.ConsoleScreen
+import fr.shellfox.pvemobile.ui.DashboardScreen
+import fr.shellfox.pvemobile.ui.GuestScreen
+import fr.shellfox.pvemobile.ui.NodeScreen
+import fr.shellfox.pvemobile.ui.ServerEditScreen
+import fr.shellfox.pvemobile.ui.ServerListScreen
+import fr.shellfox.pvemobile.ui.TaskLogScreen
+
+class MainActivity : ComponentActivity() {
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        setContent { PveTheme { AppNav() } }
+    }
+}
+
+@Composable
+fun PveTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val ctx = LocalContext.current
+    val scheme = when {
+        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dark -> darkColorScheme(primary = Color(0xFFE57000))
+        else -> lightColorScheme(primary = Color(0xFFE57000))
+    }
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+private fun enc(s: String) = Uri.encode(s)
+
+@Composable
+fun AppNav() {
+    val nav = rememberNavController()
+    val back: () -> Unit = { nav.popBackStack() }
+
+    NavHost(nav, startDestination = "servers") {
+        composable("servers") {
+            ServerListScreen(
+                onOpen = { nav.navigate("server/$it") },
+                onEdit = { id -> nav.navigate(if (id == null) "edit" else "edit?id=$id") },
+            )
+        }
+        composable("edit?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+            ServerEditScreen(it.arguments?.getString("id"), onBack = back)
+        }
+        composable("server/{sid}") { e ->
+            val sid = e.arguments!!.getString("sid")!!
+            DashboardScreen(
+                serverId = sid,
+                onBack = back,
+                onNode = { node -> nav.navigate("node/$sid/${enc(node)}") },
+                onGuest = { g -> nav.navigate("guest/$sid/${enc(g.node)}/${g.type}/${g.vmid}") },
+                onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
+            )
+        }
+        composable("node/{sid}/{node}") { e ->
+            val sid = e.arguments!!.getString("sid")!!
+            val node = e.arguments!!.getString("node")!!
+            NodeScreen(
+                serverId = sid, node = node, onBack = back,
+                onGuest = { g -> nav.navigate("guest/$sid/${enc(g.node)}/${g.type}/${g.vmid}") },
+                onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
+                onShell = { nav.navigate("console/$sid/${enc(node)}/shell/0") },
+            )
+        }
+        composable(
+            "guest/{sid}/{node}/{type}/{vmid}",
+            arguments = listOf(navArgument("vmid") { type = NavType.IntType }),
+        ) { e ->
+            val a = e.arguments!!
+            val sid = a.getString("sid")!!
+            val node = a.getString("node")!!
+            val type = GuestType.of(a.getString("type"))
+            val vmid = a.getInt("vmid")
+            GuestScreen(
+                serverId = sid, node = node, type = type, vmid = vmid, onBack = back,
+                onConsole = { nav.navigate("console/$sid/${enc(node)}/${if (type == GuestType.LXC) "lxc" else "kvm"}/$vmid") },
+                onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
+            )
+        }
+        composable("task/{sid}/{node}/{upid}") { e ->
+            val a = e.arguments!!
+            TaskLogScreen(a.getString("sid")!!, a.getString("node")!!, a.getString("upid")!!, onBack = back)
+        }
+        composable(
+            "console/{sid}/{node}/{kind}/{vmid}",
+            arguments = listOf(navArgument("vmid") { type = NavType.IntType }),
+        ) { e ->
+            val a = e.arguments!!
+            ConsoleScreen(a.getString("sid")!!, a.getString("node")!!, a.getString("kind")!!, a.getInt("vmid"), onBack = back)
+        }
+    }
+}

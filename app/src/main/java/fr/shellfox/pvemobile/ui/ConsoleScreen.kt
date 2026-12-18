@@ -1,0 +1,156 @@
+package fr.shellfox.pvemobile.ui
+
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.net.http.SslError
+import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import fr.shellfox.pvemobile.api.PasswordRequiredException
+import fr.shellfox.pvemobile.api.PveClient
+import fr.shellfox.pvemobile.api.Session
+import fr.shellfox.pvemobile.api.sha256Fingerprint
+import kotlinx.coroutines.launch
+
+/** kind : kvm (noVNC) | lxc (xterm.js) | shell (shell du nœud, xterm.js) */
+@SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBack: () -> Unit) {
+    val server = rememberServer(serverId) ?: return
+    val client = remember(server) { PveClient(server) }
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var askPassword by remember { mutableStateOf(false) }
+    var session by remember { mutableStateOf<Session?>(null) }
+    var webError by remember { mutableStateOf<String?>(null) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+
+    val loader = rememberLoader(server) {
+        try { client.consoleSession().also { session = it } }
+        catch (e: PasswordRequiredException) { askPassword = true; throw e }
+    }
+
+    val title = when (kind) { "shell" -> "Shell $node"; else -> "Console $vmid" }
+    val url = remember(server, node, kind, vmid) {
+        val b = Uri.parse(server.baseUrl).buildUpon().appendPath("")
+        when (kind) {
+            "kvm" -> b.appendQueryParameter("console", "kvm").appendQueryParameter("novnc", "1")
+                .appendQueryParameter("vmid", vmid.toString()).appendQueryParameter("node", node)
+                .appendQueryParameter("resize", "scale")
+            "lxc" -> b.appendQueryParameter("console", "lxc").appendQueryParameter("xtermjs", "1")
+                .appendQueryParameter("vmid", vmid.toString()).appendQueryParameter("node", node)
+            else -> b.appendQueryParameter("console", "shell").appendQueryParameter("xtermjs", "1")
+                .appendQueryParameter("node", node)
+        }
+        b.appendQueryParameter("cmd", "").build().toString()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                actions = { IconButton(onClick = { webView?.reload() }) { Icon(Icons.Default.Refresh, "Recharger") } },
+            )
+        },
+    ) { pad ->
+        val s = session
+        val err = loader.error
+        when {
+            s != null -> {
+                val context = LocalContext.current
+                DisposableEffect(Unit) { onDispose { webView?.destroy() } }
+                Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
+                    webError?.let { Text(it, color = Red, modifier = Modifier.padding(12.dp)) }
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = {
+                            CookieManager.getInstance().apply {
+                                setAcceptCookie(true)
+                                setCookie(server.baseUrl, "PVEAuthCookie=${Uri.encode(s.ticket)}; Path=/; Secure")
+                                flush()
+                            }
+                            WebView(context).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+                                settings.mediaPlaybackRequiresUserGesture = true
+                                webViewClient = object : WebViewClient() {
+                                    override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                                        val cert = error.certificate.x509Certificate
+                                        val pin = server.pinnedSha256
+                                        if (cert != null && pin != null && sha256Fingerprint(cert).equals(pin, true)) handler.proceed()
+                                        else { handler.cancel(); webError = "Certificat refusé : teste d'abord la connexion dans la fiche du serveur pour l'approuver." }
+                                    }
+                                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                                        request.url.host != Uri.parse(server.baseUrl).host
+                                }
+                                loadUrl(url)
+                                webView = this
+                            }
+                        },
+                    )
+                }
+            }
+            askPassword -> Column(
+                Modifier.fillMaxSize().padding(pad).padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("Mot de passe de ${server.username}", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Text("La console web de Proxmox demande une session ; un token API ne suffit pas.", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(12.dp))
+                PasswordField(password, { password = it }, "Mot de passe", Modifier.fillMaxWidth())
+                loader.error?.takeIf { it !is PasswordRequiredException }?.let { Text(it.message ?: "Erreur", color = Red) }
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = {
+                    scope.launch {
+                        try { session = client.consoleSession(password); askPassword = false }
+                        catch (e: Throwable) { loader.error = e; if (e !is PasswordRequiredException) askPassword = e !is fr.shellfox.pvemobile.api.TfaRequiredException }
+                    }
+                }) { Text("Ouvrir la console") }
+            }
+            err != null -> Column(Modifier.padding(pad)) {
+                ErrorPanel(err, server) {
+                    PveClient.cachedSession(server.id)?.let { session = it } ?: loader.refresh()
+                }
+            }
+            else -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(pad))
+        }
+    }
+}

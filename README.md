@@ -1,2 +1,81 @@
-# pve-mobile
-Appli Android open source pour gérer vos serveurs Proxmox VE : multi-serveurs, VM et LXC, console, snapshots, sauvegardes et alertes.
+# PVE Mobile
+
+[![Build](https://github.com/ShellFox-World/pve-mobile/actions/workflows/build.yml/badge.svg)](https://github.com/ShellFox-World/pve-mobile/actions/workflows/build.yml)
+[![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-orange)](LICENSE)
+
+Application Android (Kotlin + Jetpack Compose) pour gérer plusieurs serveurs **Proxmox VE** depuis le téléphone.
+Un projet [ShellFox](https://shellfox.fr).
+
+## Fonctions
+
+- **Multi-serveurs** : liste avec état en direct (nœuds en ligne, invités actifs).
+- **Nœuds** : CPU, RAM, swap, disque racine, charge, version PVE, noyau ; redémarrer / éteindre ; shell.
+- **VM et LXC** : recherche par nom / VMID / tag, filtres ; démarrer, éteindre, redémarrer, suspendre, reprendre, arrêt forcé (avec confirmation).
+- **Console** : noVNC pour les VM, xterm.js pour les LXC et le shell du nœud (console web de PVE dans une WebView).
+- **Snapshots** : créer (avec ou sans RAM), restaurer, supprimer.
+- **Sauvegardes** : liste par invité sur tous les stockages de sauvegarde actifs (PBS inclus), sauvegarde immédiate (vzdump, zstd).
+- **Tâches** : tâches du cluster, journal en direct.
+- **Stockage** : occupation de chaque stockage.
+- **Alertes** (toutes les 15 min) : serveur injoignable, nœud hors ligne ou de retour, tâche ou sauvegarde en échec.
+
+## Authentification
+
+Pour chaque serveur, au choix :
+
+| Mode | Utilisation |
+|---|---|
+| **Token API** (recommandé) | API + alertes en arrière-plan. Le mot de passe (optionnel) sert seulement à ouvrir la console, car la console web de PVE n'accepte pas les tokens. |
+| **Mot de passe** | Ticket PVE classique, avec 2FA TOTP (code demandé à la connexion, ticket renouvelé toutes les ~100 min). Pas d'alertes en arrière-plan. |
+
+Les identifiants sont stockés chiffrés (EncryptedSharedPreferences / Android Keystore).
+
+### Créer un token (droits limités)
+
+Sur le nœud, en root :
+
+```bash
+pveum user add mobile@pve --comment "PVE Mobile"
+pveum role add MobileOps --privs "Sys.Audit,Sys.PowerMgmt,Sys.Console,VM.Audit,VM.PowerMgmt,VM.Console,VM.Snapshot,VM.Snapshot.Rollback,VM.Backup,Datastore.Audit,Datastore.AllocateSpace"
+pveum acl modify / --users mobile@pve --roles MobileOps
+pveum user token add mobile@pve app --privsep 0
+```
+
+Dans l'appli : utilisateur `mobile@pve`, ID du token `app`, secret = la valeur affichée (UUID).
+Pour la console des VM/LXC, définis un mot de passe : `pveum passwd mobile@pve`.
+Le shell du **nœud** est réservé à `root@pam` par Proxmox : pour l'utiliser, mets `root@pam` et son mot de passe dans la fiche du serveur.
+
+## Certificats
+
+Proxmox utilise souvent un certificat auto-signé. Au premier contact, l'appli affiche l'empreinte SHA-256 :
+compare-la avec celle de PVE (*Nœud → Système → Certificats*) puis accepte. Elle est ensuite épinglée ;
+si le certificat change, l'appli bloque et redemande. Un certificat valide (Let's Encrypt) passe sans question.
+
+## Installer
+
+- **Play Store** : bientôt (test fermé en cours).
+- **APK** : onglet [Releases](https://github.com/ShellFox-World/pve-mobile/releases), à installer en autorisant les sources inconnues.
+
+Android 10 minimum (minSdk 29), cible Android 16 (API 36).
+
+## Compiler
+
+```bash
+./gradlew assembleRelease bundleRelease
+```
+
+Sans clé de signature, l'APK est signé avec la clé de debug : installable pour tester, pas publiable.
+Pour une version signée, crée `keystore.properties` à la racine (ignoré par git) :
+
+```properties
+storeFile=C:/chemin/vers/upload-key.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+En CI, la clé passe par les secrets `UPLOAD_KEYSTORE_B64`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS` et `UPLOAD_KEY_PASSWORD`.
+Chaque tag `v*` publie l'APK dans les Releases.
+
+## Licence
+
+[GPL-3.0](LICENSE) © ShellFox
