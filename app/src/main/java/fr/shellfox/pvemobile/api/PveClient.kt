@@ -97,6 +97,7 @@ class PveClient(private val server: ServerConfig) {
      * de session, même si l'API est utilisée avec un token.
      */
     suspend fun consoleSession(passwordOverride: String? = null): Session {
+        if (server.demo) throw PveApiException(0, "Mode démo : la console graphique des VM n'est pas simulée. Le terminal des conteneurs et du nœud, lui, l'est.")
         sessions[server.id]?.takeIf { it.valid }?.let { return it }
         val pwd = passwordOverride?.takeIf { it.isNotBlank() } ?: server.password
         if (pwd.isBlank()) throw PasswordRequiredException()
@@ -140,15 +141,21 @@ class PveClient(private val server: ServerConfig) {
     }
 
     suspend fun get(path: String, query: Map<String, String> = emptyMap()): JsonElement =
-        execRaw(Request.Builder().url(url(path, query)).get().build())
+        if (server.demo) demo("GET", path, query) else execRaw(Request.Builder().url(url(path, query)).get().build())
 
     suspend fun post(path: String, form: Map<String, String> = emptyMap()): JsonElement {
+        if (server.demo) return demo("POST", path, form)
         val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
         return execRaw(Request.Builder().url(url(path)).post(body).build(), write = true)
     }
 
     suspend fun delete(path: String, query: Map<String, String> = emptyMap()): JsonElement =
-        execRaw(Request.Builder().url(url(path, query)).delete().build(), write = true)
+        if (server.demo) demo("DELETE", path, query) else execRaw(Request.Builder().url(url(path, query)).delete().build(), write = true)
+
+    private suspend fun demo(method: String, path: String, params: Map<String, String>): JsonElement {
+        kotlinx.coroutines.delay(if (method == "GET") 150 else 600) // un peu de latence pour que ça ressemble au vrai
+        return synchronized(DemoBackend) { DemoBackend.handle(method, path, params) }
+    }
 
     // ---------- Raccourcis métier ----------
 

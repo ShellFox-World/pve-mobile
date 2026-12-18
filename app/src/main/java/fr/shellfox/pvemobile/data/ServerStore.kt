@@ -29,9 +29,20 @@ data class ServerConfig(
     /** Empreinte SHA-256 du certificat accepté (TOFU), null = validation système */
     val pinnedSha256: String? = null,
     val alertsEnabled: Boolean = true,
+    /** Faux cluster en mémoire (mode démo) : aucune connexion réseau. */
+    val demo: Boolean = false,
 ) {
     val baseUrl: String get() = "https://${host.trim()}:$port"
     val label: String get() = name.ifBlank { host }
+
+    companion object {
+        const val DEMO_ID = "demo"
+        fun demo() = ServerConfig(
+            id = DEMO_ID, name = "Démo (faux cluster)", host = "demo.pve-mobile", port = 8006,
+            authMode = AuthMode.TOKEN, username = "demo@pve", tokenId = "demo", tokenSecret = "demo",
+            alertsEnabled = false, demo = true,
+        )
+    }
 }
 
 /** Stockage chiffré (Android Keystore) de la liste des serveurs. */

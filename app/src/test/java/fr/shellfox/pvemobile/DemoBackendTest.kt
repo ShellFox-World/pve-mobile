@@ -1,0 +1,44 @@
+package fr.shellfox.pvemobile
+
+import fr.shellfox.pvemobile.api.*
+import kotlinx.coroutines.runBlocking
+import fr.shellfox.pvemobile.data.ServerConfig
+import org.junit.Assert.*
+import org.junit.Test
+
+class DemoBackendTest {
+    private val c = PveClient(ServerConfig.demo())
+
+    @Test fun parcoursComplet() = runBlocking {
+        assertTrue(c.version().startsWith("9.1"))
+        val res = c.resources()
+        assertEquals(2, res.count { it.type == "node" })
+        assertTrue(res.count { it.type == "lxc" } >= 5)
+        assertTrue(res.any { it.type == "storage" })
+        val st = c.nodeStatus("pve-alpha")
+        assertNotNull(st.obj("memory")); assertNotNull(st.obj("cpuinfo"))
+        // actions
+        val gitea = res.first { it.name == "gitea" }
+        assertEquals("stopped", gitea.status)
+        val upid = c.guestAction(gitea.node, GuestType.LXC, gitea.vmid, "start")
+        assertTrue(upid.startsWith("UPID:"))
+        assertEquals("running", c.guestStatus(gitea.node, GuestType.LXC, gitea.vmid).str("status"))
+        assertEquals("OK", c.taskStatus(gitea.node, upid).str("exitstatus"))
+        assertTrue(c.taskLog(gitea.node, upid).isNotEmpty())
+        // snapshots
+        c.createSnapshot("pve-alpha", GuestType.LXC, 201, "test", "un test", false)
+        assertTrue(c.snapshots("pve-alpha", GuestType.LXC, 201).any { it.name == "test" })
+        c.deleteSnapshot("pve-alpha", GuestType.LXC, 201, "test")
+        assertFalse(c.snapshots("pve-alpha", GuestType.LXC, 201).any { it.name == "test" })
+        // sauvegardes et tâches
+        assertTrue(c.backups("pve-alpha", 201).isNotEmpty())
+        val n = c.backups("pve-alpha", 201).size
+        c.backupNow("pve-alpha", 201, "pbs-backup", "snapshot", "")
+        assertEquals(n + 1, c.backups("pve-alpha", 201).size)
+        assertTrue(c.clusterTasks().any { it.status?.startsWith("ERROR") == true })
+        assertTrue(c.nodeTasks("pve-beta").isNotEmpty())
+        assertTrue(c.storages("pve-alpha").size >= 3)
+        assertNotNull(c.guestConfig("pve-alpha", GuestType.QEMU, 101).str("description"))
+        assertTrue(DemoBackend.shellRun("qm list", "pve-alpha").contains("opnsense"))
+    }
+}

@@ -1,0 +1,322 @@
+package fr.shellfox.pvemobile.api
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.net.URLDecoder
+import kotlin.math.abs
+import kotlin.math.sin
+
+/**
+ * Faux cluster Proxmox pour le mode démo : répond aux mêmes chemins d'API que PVE,
+ * entièrement en mémoire. Les actions (démarrer, snapshot, sauvegarde…) sont simulées.
+ */
+object DemoBackend {
+
+    private const val GB = 1024L * 1024 * 1024
+
+    private data class Node(val name: String, val cores: Int, val mem: Long, val root: Long, val model: String)
+
+    private data class Guest(
+        val vmid: Int, val name: String, val type: String, val node: String,
+        var status: String, val cores: Int, val mem: Long, val disk: Long,
+        val tags: String, val os: String, val template: Boolean = false,
+        val notes: String = "",
+    )
+
+    private data class Snap(val name: String, val description: String, val time: Long, val vmstate: Boolean)
+    private data class Backup(val vmid: Int, val storage: String, val time: Long, val size: Long, val notes: String)
+    private data class Task(val upid: String, val node: String, val type: String, val id: String, val start: Long, val end: Long, val status: String)
+
+    private val boot = now() - 6 * 86400 - 4 * 3600
+
+    private val nodes = listOf(
+        Node("pve-alpha", 8, 64 * GB, 100 * GB, "AMD Ryzen 7 5700G"),
+        Node("pve-beta", 4, 32 * GB, 60 * GB, "Intel Core i5-8500T"),
+    )
+
+    private val guests = mutableListOf(
+        Guest(100, "opnsense", "qemu", "pve-alpha", "running", 2, 4 * GB, 32 * GB, "firewall;network", "other"),
+        Guest(101, "home-assistant", "qemu", "pve-alpha", "running", 2, 4 * GB, 32 * GB, "smarthome", "l26",
+            notes = "Home Assistant OS\nhttp://192.168.1.101:8123"),
+        Guest(102, "windows-11", "qemu", "pve-beta", "stopped", 4, 8 * GB, 80 * GB, "desktop", "win11"),
+        Guest(200, "nginx-proxy", "lxc", "pve-alpha", "running", 1, 512L * 1024 * 1024, 4 * GB, "proxy", "debian"),
+        Guest(201, "jellyfin", "lxc", "pve-alpha", "running", 4, 4 * GB, 32 * GB, "media", "ubuntu",
+            notes = "Jellyfin\nhttp://192.168.1.201:8096"),
+        Guest(202, "nextcloud", "lxc", "pve-beta", "running", 2, 2 * GB, 64 * GB, "cloud", "debian"),
+        Guest(203, "n8n", "lxc", "pve-beta", "running", 2, 2 * GB, 8 * GB, "automation", "debian"),
+        Guest(204, "pihole", "lxc", "pve-alpha", "running", 1, 512L * 1024 * 1024, 4 * GB, "dns;network", "debian"),
+        Guest(205, "gitea", "lxc", "pve-beta", "stopped", 1, GB, 16 * GB, "dev", "alpine"),
+        Guest(9000, "debian-13-template", "qemu", "pve-beta", "stopped", 2, 2 * GB, 20 * GB, "template", "l26", template = true),
+    )
+
+    private val snapshots = mutableMapOf(
+        201 to mutableListOf(Snap("avant-maj-10-11", "Avant la mise à jour de Jellyfin", now() - 3 * 86400, false)),
+        101 to mutableListOf(
+            Snap("hass-2026-12", "Sauvegarde avant HA 2026.12", now() - 9 * 86400, true),
+            Snap("propre", "Installation de base", now() - 40 * 86400, false),
+        ),
+        202 to mutableListOf(Snap("avant-nextcloud-32", "", now() - 12 * 86400, false)),
+    )
+
+    private val backups = mutableListOf<Backup>().apply {
+        for (g in listOf(100, 101, 200, 201, 202, 203, 204)) for (d in 1..3)
+            add(Backup(g, "pbs-backup", now() - d * 86400 - 3 * 3600, (1 + g % 7) * 900L * 1024 * 1024, "Sauvegarde nocturne"))
+    }
+
+    private val tasks = mutableListOf<Task>().apply {
+        var t = now() - 5 * 3600
+        for (g in listOf(100, 101, 200, 201, 202, 203, 204)) {
+            val ok = g != 203
+            add(task(nodeOf(g), "vzdump", "$g", t, t + 95, if (ok) "OK" else "ERROR: job failed: no space left on device"))
+            t += 120
+        }
+        add(task("pve-beta", "qmstop", "102", now() - 26 * 3600, now() - 26 * 3600 + 8, "OK"))
+        add(task("pve-alpha", "vncshell", "", now() - 2 * 3600, now() - 2 * 3600 + 600, "OK"))
+    }
+
+    private fun now() = System.currentTimeMillis() / 1000
+    private fun nodeOf(vmid: Int) = guests.first { it.vmid == vmid }.node
+
+    private fun task(node: String, type: String, id: String, start: Long, end: Long, status: String): Task {
+        val upid = "UPID:$node:%08X:%08X:%08X:$type:$id:root@pam:".format(abs((type + id + start).hashCode()), start % 99999, start)
+        return Task(upid, node, type, id, start, end, status)
+    }
+
+    private fun addTask(node: String, type: String, id: String): String {
+        val t = task(node, type, id, now(), now() + 2, "OK")
+        tasks.add(0, t)
+        return t.upid
+    }
+
+    /** Charge « vivante » : varie doucement dans le temps pour que l'écran ne soit pas figé. */
+    private fun wave(seed: Int, base: Double, amp: Double) =
+        (base + amp * sin(System.currentTimeMillis() / 9000.0 + seed)).coerceIn(0.0, 1.0)
+
+    private fun guestCpu(g: Guest) = if (g.status == "running") wave(g.vmid, 0.06 + (g.vmid % 5) * 0.03, 0.04) else 0.0
+    private fun guestMem(g: Guest) = if (g.status == "running") (g.mem * wave(g.vmid + 3, 0.45, 0.1)).toLong() else 0L
+
+    // ------------------------------------------------------------------ routeur
+
+    fun handle(method: String, rawPath: String, params: Map<String, String>): JsonElement {
+        val path = rawPath.trimEnd('/')
+        val p = path.split('/').filter { it.isNotEmpty() }.map { URLDecoder.decode(it, "UTF-8") }
+        return when {
+            path == "/version" -> buildJsonObject { put("version", "9.1.2"); put("release", "9.1"); put("repoid", "demo") }
+            path == "/cluster/resources" -> resources(params["type"])
+            path == "/cluster/tasks" -> JsonArray(tasks.take(50).map(::taskJson))
+            p.size == 3 && p[0] == "nodes" && p[2] == "status" ->
+                if (method == "GET") nodeStatus(p[1]) else JsonPrimitive(addTask(p[1], params["command"] ?: "reboot", ""))
+            p.size == 3 && p[0] == "nodes" && p[2] == "tasks" ->
+                JsonArray(tasks.filter { it.node == p[1] && (params["vmid"] == null || it.id == params["vmid"]) }.map(::taskJson))
+            p.size == 5 && p[2] == "tasks" && p[4] == "status" -> taskStatus(p[3])
+            p.size == 5 && p[2] == "tasks" && p[4] == "log" -> taskLog(p[3])
+            p.size == 3 && p[2] == "storage" -> storageList(p[1], params["content"])
+            p.size == 5 && p[2] == "storage" && p[4] == "content" -> backupList(p[3], params["vmid"]?.toIntOrNull())
+            p.size == 3 && p[2] == "vzdump" -> vzdump(p[1], params)
+            p.size >= 4 && (p[2] == "qemu" || p[2] == "lxc") -> guestRoute(method, p, params)
+            p.lastOrNull() == "termproxy" -> throw PveApiException(0, "Mode démo : le terminal est simulé localement.")
+            else -> throw PveApiException(501, "Mode démo : « $path » n'est pas simulé.")
+        }
+    }
+
+    private fun guestRoute(method: String, p: List<String>, params: Map<String, String>): JsonElement {
+        val g = guests.firstOrNull { it.vmid == p[3].toIntOrNull() } ?: throw PveApiException(404, "Invité introuvable")
+        val rest = p.drop(4)
+        return when {
+            rest == listOf("status", "current") -> guestStatus(g)
+            rest == listOf("config") -> guestConfig(g)
+            rest.size == 2 && rest[0] == "status" && method == "POST" -> {
+                if (g.template) throw PveApiException(400, "Un modèle ne peut pas être démarré.")
+                g.status = when (rest[1]) {
+                    "start", "resume", "reboot" -> "running"
+                    "stop", "shutdown" -> "stopped"
+                    "suspend" -> "paused"
+                    else -> g.status
+                }
+                JsonPrimitive(addTask(g.node, (if (g.type == "lxc") "vz" else "qm") + rest[1], "${g.vmid}"))
+            }
+            rest == listOf("snapshot") && method == "GET" -> buildJsonArray {
+                snapshots[g.vmid].orEmpty().forEach { s ->
+                    add(buildJsonObject {
+                        put("name", s.name); put("description", s.description)
+                        put("snaptime", s.time); put("vmstate", if (s.vmstate) 1 else 0)
+                    })
+                }
+                add(buildJsonObject { put("name", "current"); put("description", "You are here!") })
+            }
+            rest == listOf("snapshot") && method == "POST" -> {
+                val name = params["snapname"] ?: "snap"
+                snapshots.getOrPut(g.vmid) { mutableListOf() }
+                    .add(0, Snap(name, params["description"] ?: "", now(), params["vmstate"] == "1"))
+                JsonPrimitive(addTask(g.node, "${g.type}snapshot", "${g.vmid}"))
+            }
+            rest.size == 3 && rest[0] == "snapshot" && rest[2] == "rollback" ->
+                JsonPrimitive(addTask(g.node, "${g.type}rollback", "${g.vmid}"))
+            rest.size == 2 && rest[0] == "snapshot" && method == "DELETE" -> {
+                snapshots[g.vmid]?.removeAll { it.name == rest[1] }
+                JsonPrimitive(addTask(g.node, "${g.type}delsnapshot", "${g.vmid}"))
+            }
+            else -> throw PveApiException(501, "Mode démo : action non simulée.")
+        }
+    }
+
+    // ------------------------------------------------------------------ réponses
+
+    private fun resources(type: String?): JsonArray = buildJsonArray {
+        if (type == null || type == "node") nodes.forEachIndexed { i, n ->
+            add(buildJsonObject {
+                put("type", "node"); put("id", "node/${n.name}"); put("node", n.name); put("status", "online")
+                put("cpu", wave(i, 0.18, 0.08)); put("maxcpu", n.cores)
+                put("mem", (n.mem * wave(i + 7, 0.42, 0.05)).toLong()); put("maxmem", n.mem)
+                put("disk", (n.root * 0.37).toLong()); put("maxdisk", n.root); put("uptime", now() - boot)
+            })
+        }
+        if (type == null || type == "vm") guests.forEach { g ->
+            add(buildJsonObject {
+                put("type", g.type); put("id", "${g.type}/${g.vmid}"); put("node", g.node); put("vmid", g.vmid)
+                put("name", g.name); put("status", g.status); put("cpu", guestCpu(g)); put("maxcpu", g.cores)
+                put("mem", guestMem(g)); put("maxmem", g.mem); put("disk", (g.disk * 0.3).toLong()); put("maxdisk", g.disk)
+                put("uptime", if (g.status == "running") now() - boot + g.vmid else 0); put("template", if (g.template) 1 else 0)
+                put("tags", g.tags)
+            })
+        }
+        if (type == null || type == "storage") nodes.forEach { n ->
+            storages(n.name).forEach { s ->
+                add(buildJsonObject {
+                    put("type", "storage"); put("id", "storage/${n.name}/${s.first}"); put("node", n.name)
+                    put("storage", s.first); put("status", "available"); put("disk", s.third); put("maxdisk", s.fourth)
+                })
+            }
+        }
+    }
+
+    private data class Quad(val first: String, val second: String, val third: Long, val fourth: Long, val content: String)
+
+    private fun storages(node: String): List<Quad> = listOf(
+        Quad("local", "dir", if (node == "pve-alpha") 37 * GB else 22 * GB, if (node == "pve-alpha") 100 * GB else 60 * GB, "iso,vztmpl,backup"),
+        Quad("local-lvm", "lvmthin", if (node == "pve-alpha") 312 * GB else 140 * GB, if (node == "pve-alpha") 800 * GB else 400 * GB, "images,rootdir"),
+        Quad("pbs-backup", "pbs", 1210 * GB, 4000 * GB, "backup"),
+        Quad("nas-nfs", "nfs", 2650 * GB, 8000 * GB, "iso,backup,images"),
+    )
+
+    private fun storageList(node: String, content: String?): JsonArray = JsonArray(
+        storages(node).filter { content == null || it.content.split(',').contains(content) }.map { s ->
+            buildJsonObject {
+                put("storage", s.first); put("type", s.second); put("content", s.content)
+                put("active", 1); put("enabled", 1); put("used", s.third); put("total", s.fourth); put("avail", s.fourth - s.third)
+            }
+        },
+    )
+
+    private fun nodeStatus(name: String): JsonObject {
+        val n = nodes.firstOrNull { it.name == name } ?: throw PveApiException(404, "Nœud introuvable")
+        val i = nodes.indexOf(n)
+        return buildJsonObject {
+            put("cpu", wave(i, 0.18, 0.08)); put("uptime", now() - boot)
+            put("loadavg", buildJsonArray { add(JsonPrimitive("0.%02d".format(40 + i * 20))); add(JsonPrimitive("0.38")); add(JsonPrimitive("0.35")) })
+            put("memory", buildJsonObject { put("used", (n.mem * wave(i + 7, 0.42, 0.05)).toLong()); put("total", n.mem); put("free", n.mem / 2) })
+            put("swap", buildJsonObject { put("used", 0); put("total", 8 * GB) })
+            put("rootfs", buildJsonObject { put("used", (n.root * 0.37).toLong()); put("total", n.root) })
+            put("cpuinfo", buildJsonObject { put("model", n.model); put("cpus", n.cores * 2); put("sockets", 1) })
+            put("pveversion", "pve-manager/9.1.2/demo")
+            put("kversion", "Linux 6.17.2-1-pve")
+            put("current-kernel", buildJsonObject { put("release", "6.17.2-1-pve") })
+        }
+    }
+
+    private fun guestStatus(g: Guest) = buildJsonObject {
+        put("vmid", g.vmid); put("name", g.name); put("status", g.status)
+        if (g.type == "qemu") put("qmpstatus", g.status)
+        put("cpu", guestCpu(g)); put("cpus", g.cores)
+        put("mem", guestMem(g)); put("maxmem", g.mem)
+        put("disk", (g.disk * 0.3).toLong()); put("maxdisk", g.disk)
+        put("uptime", if (g.status == "running") now() - boot + g.vmid else 0)
+        put("netin", if (g.status == "running") 380L * 1024 * 1024 + g.vmid * 7_000_000L else 0)
+        put("netout", if (g.status == "running") 120L * 1024 * 1024 + g.vmid * 3_000_000L else 0)
+        if (g.template) put("template", 1)
+    }
+
+    private fun guestConfig(g: Guest) = buildJsonObject {
+        put("ostype", g.os)
+        if (g.type == "lxc") put("hostname", g.name) else put("name", g.name)
+        put("cores", g.cores); put("memory", g.mem / (1024 * 1024))
+        put("net0", if (g.type == "lxc") "name=eth0,bridge=vmbr0,ip=dhcp,type=veth" else "virtio,bridge=vmbr0")
+        put("onboot", if (g.status == "running") "1" else "0")
+        put("tags", g.tags)
+        if (g.notes.isNotEmpty()) put("description", g.notes)
+    }
+
+    private fun taskJson(t: Task) = buildJsonObject {
+        put("upid", t.upid); put("node", t.node); put("type", t.type); put("id", t.id); put("user", "root@pam")
+        put("starttime", t.start); put("endtime", t.end); put("status", t.status)
+    }
+
+    private fun taskStatus(upid: String): JsonObject {
+        val t = tasks.firstOrNull { it.upid == upid }
+        return buildJsonObject {
+            put("upid", upid); put("status", "stopped"); put("type", t?.type ?: "task"); put("id", t?.id ?: "")
+            put("exitstatus", t?.status ?: "OK"); put("node", t?.node ?: "")
+        }
+    }
+
+    private fun taskLog(upid: String): JsonArray {
+        val t = tasks.firstOrNull { it.upid == upid }
+        val lines = when (t?.type) {
+            "vzdump" -> listOf(
+                "INFO: starting new backup job: vzdump ${t.id} --storage pbs-backup --mode snapshot --compress zstd",
+                "INFO: Starting Backup of VM ${t.id}",
+                "INFO: creating Proxmox Backup Server archive",
+                "INFO: transferred 2.41 GiB in 38 seconds (64.9 MiB/s)",
+            ) + if (t.status == "OK") listOf("INFO: Finished Backup of VM ${t.id} (00:00:41)", "TASK OK")
+            else listOf("ERROR: backup write data failed: no space left on device", "TASK ERROR: job failed")
+            null -> listOf("TASK OK")
+            else -> listOf("mode démo : tâche ${t.type} ${t.id} simulée", "TASK OK")
+        }
+        return JsonArray(lines.mapIndexed { i, s -> buildJsonObject { put("n", i + 1); put("t", s) } })
+    }
+
+    private fun backupList(storage: String, vmid: Int?): JsonArray = JsonArray(
+        backups.filter { it.storage == storage && (vmid == null || it.vmid == vmid) }.map { b ->
+            val g = guests.first { it.vmid == b.vmid }
+            val kind = if (g.type == "lxc") "ct" else "vm"
+            buildJsonObject {
+                put("volid", "$storage:backup/$kind/${b.vmid}/" + java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT).format(java.util.Date(b.time * 1000)))
+                put("size", b.size); put("ctime", b.time); put("notes", b.notes); put("vmid", b.vmid); put("format", "pbs-$kind")
+            }
+        },
+    )
+
+    private fun vzdump(node: String, params: Map<String, String>): JsonElement {
+        val vmid = params["vmid"]?.toIntOrNull() ?: return JsonNull
+        backups.add(0, Backup(vmid, params["storage"] ?: "pbs-backup", now(), 1500L * 1024 * 1024, params["notes-template"] ?: "Sauvegarde manuelle"))
+        return JsonPrimitive(addTask(node, "vzdump", "$vmid"))
+    }
+
+    // ------------------------------------------------------------------ terminal simulé
+
+    fun shellBanner(target: String) =
+        "\u001b[33mMode démo\u001b[0m : terminal simulé ($target). Tape \u001b[1mhelp\u001b[0m.\r\n\r\n"
+
+    fun shellPrompt(target: String) = "\u001b[1;32mroot@$target\u001b[0m:~# "
+
+    fun shellRun(cmd: String, target: String): String = when (cmd.trim().split(" ").first()) {
+        "" -> ""
+        "help" -> "Commandes simulées : ls, uptime, df, free, pveversion, qm list, pct list, whoami, clear\r\n"
+        "ls" -> "backup  iso  scripts  notes.txt\r\n"
+        "whoami" -> "root\r\n"
+        "uptime" -> " 14:02:11 up 6 days,  4:00,  1 user,  load average: 0.42, 0.38, 0.35\r\n"
+        "free" -> "               total        used        free\r\nMem:            62Gi        26Gi        36Gi\r\nSwap:          8.0Gi          0B       8.0Gi\r\n"
+        "df" -> "Filesystem      Size  Used Avail Use% Mounted on\r\n/dev/sda2       100G   37G   63G  37% /\r\n"
+        "pveversion" -> "pve-manager/9.1.2/demo (running kernel: 6.17.2-1-pve)\r\n"
+        "qm" -> guests.filter { it.type == "qemu" }.joinToString("") { "%6d %-20s %-8s\r\n".format(it.vmid, it.name, it.status) }
+        "pct" -> guests.filter { it.type == "lxc" }.joinToString("") { "%6d %-8s %s\r\n".format(it.vmid, it.status, it.name) }
+        "clear" -> "\u001b[2J\u001b[H"
+        else -> "${cmd.trim().split(" ").first()}: commande non simulée en mode démo\r\n"
+    }
+}

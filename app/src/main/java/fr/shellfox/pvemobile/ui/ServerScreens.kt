@@ -96,11 +96,27 @@ fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit) {
                 )
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { onEdit(null) }) { Text("Ajouter un serveur") }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { store.upsert(ServerConfig.demo()); onOpen(ServerConfig.DEMO_ID) }) {
+                    Text("Essayer sans serveur (mode démo)")
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Un faux cluster pour découvrir l'appli : rien n'est envoyé nulle part.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 4.dp, bottom = 96.dp)) {
                 items(servers, key = { it.id }) { s ->
                     ServerCard(s, onClick = { onOpen(s.id) }, onEdit = { onEdit(s.id) })
+                }
+                if (servers.none { it.demo }) item {
+                    TextButton(
+                        onClick = { store.upsert(ServerConfig.demo()); onOpen(ServerConfig.DEMO_ID) },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) { Text("Ajouter le serveur de démo") }
                 }
             }
         }

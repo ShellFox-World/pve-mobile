@@ -77,13 +77,36 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
     fun writeText(s: String) { writeBytes(s.toByteArray()) }
 
     val live = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val demoLine = remember { StringBuilder() }
+    val target = if (kind == "lxc") "ct$vmid" else node
+
     fun send(data: String) {
+        if (server.demo) {
+            if (data.startsWith("\u001b")) return // flèches, Échap : sans effet dans le shell simulé
+            for (ch in data) when (ch) {
+                '\r' -> {
+                    val out = fr.shellfox.pvemobile.api.DemoBackend.shellRun(demoLine.toString(), target)
+                    demoLine.clear()
+                    writeText("\r\n" + out + fr.shellfox.pvemobile.api.DemoBackend.shellPrompt(target))
+                }
+                '\u007f' -> if (demoLine.isNotEmpty()) { demoLine.deleteCharAt(demoLine.length - 1); writeText("\b \b") }
+                '\u0003' -> { demoLine.clear(); writeText("^C\r\n" + fr.shellfox.pvemobile.api.DemoBackend.shellPrompt(target)) }
+                else -> if (ch >= ' ') { demoLine.append(ch); writeText(ch.toString()) }
+            }
+            return
+        }
         val ws = socket ?: return
         if (!live.get()) return
         ws.send("0:${data.toByteArray(Charsets.UTF_8).size}:$data")
     }
 
     fun connect() {
+        if (server.demo) {
+            status = "Mode démo"; live.set(true)
+            writeText(fr.shellfox.pvemobile.api.DemoBackend.shellBanner(target) + fr.shellfox.pvemobile.api.DemoBackend.shellPrompt(target))
+            js("termFocus()")
+            return
+        }
         error = null; status = "Connexion…"; live.set(false)
         socket?.close(1000, null)
         scope.launch {
