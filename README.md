@@ -50,6 +50,22 @@ Proxmox utilise souvent un certificat auto-signé. Au premier contact, l'appli a
 compare-la avec celle de PVE (*Nœud → Système → Certificats*) puis accepte. Elle est ensuite épinglée ;
 si le certificat change, l'appli bloque et redemande. Un certificat valide (Let's Encrypt) passe sans question.
 
+## Nouveautés 1.1 et 1.2
+
+- **Thème ShellFox** sombre ou clair, ou couleurs du téléphone (Material You).
+- **Verrouillage** par empreinte, visage ou code du téléphone.
+- **Favoris** : les VM et conteneurs que tu utilises le plus, en tête de liste.
+- **Graphiques d'historique** CPU, RAM et réseau (1 h, 24 h, 7 j, 30 j).
+- **Mises à jour des nœuds** : paquets en attente, vérification et mise à jour dans le terminal.
+- **Widget** d'écran d'accueil : état de tous tes serveurs.
+- **Ajout d'un serveur par QR code**, généré sur le nœud :
+  ```bash
+  bash <(curl -fsSL https://raw.githubusercontent.com/ShellFox-World/pve-mobile/main/tools/pve-mobile-qr.sh)
+  # --readonly : compte dédié en lecture seule ; --host : adresse à mettre dans le QR code
+  ```
+- **Français et anglais** (selon le téléphone, ou au choix dans les réglages).
+- **Mode démo** : un faux cluster pour essayer l'appli sans serveur.
+
 ## Installer
 
 - **Play Store** : bientôt (test fermé en cours).

@@ -44,3 +44,14 @@ class DemoBackendTest {
         assertTrue(DemoBackend.shellRun("qm list", "pve-alpha").contains("opnsense"))
     }
 }
+
+class I18nTest {
+    @org.junit.Test fun anglaisEtFormat() {
+        I18n.english = true
+        org.junit.Assert.assertEquals("Start web?", tr("Démarrer %s ?", "web"))
+        org.junit.Assert.assertEquals("Settings", tr("Réglages"))
+        org.junit.Assert.assertEquals("texte inconnu", tr("texte inconnu"))
+        I18n.english = false
+        org.junit.Assert.assertEquals("Démarrer web ?", tr("Démarrer %s ?", "web"))
+    }
+}

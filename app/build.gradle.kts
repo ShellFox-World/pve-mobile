@@ -18,7 +18,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = ciVersionCode
-        versionName = "1.1.$ciVersionCode" // 1.1 : thème ShellFox, empreinte, favoris, graphiques
+        versionName = "1.2.$ciVersionCode" // 1.2 : anglais, widget, mises à jour des nœuds, QR code
     }
 
     // Signature : la clé n'est JAMAIS dans le repo.
@@ -82,6 +82,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.fragment:fragment-ktx:1.8.6")
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")

@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -122,13 +124,13 @@ fun GuestScreen(
         topBar = {
             TopAppBar(
                 title = { Text("$vmid · $name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
                 actions = {
                     val prefs = fr.shellfox.pvemobile.data.AppPrefs.get(androidx.compose.ui.platform.LocalContext.current)
                     val favs by prefs.favorites.collectAsState()
                     val fav = prefs.favKey(serverId, vmid) in favs
                     IconButton(onClick = { prefs.toggleFavorite(serverId, vmid) }) {
-                        Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) "Retirer des favoris" else "Ajouter aux favoris",
+                        Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) tr("Retirer des favoris") else tr("Ajouter aux favoris"),
                             tint = if (fav) FoxOrange else androidx.compose.material3.LocalContentColor.current)
                     }
                     IconButton(onClick = onConsole) { Icon(Icons.Default.Terminal, "Console") }
@@ -157,25 +159,25 @@ fun GuestScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 StatusDot(status, 12)
                                 Spacer(Modifier.width(8.dp))
-                                Text("${type.label} sur $node — $status", style = MaterialTheme.typography.titleSmall)
+                                Text(tr("%s sur %s — %s", type.label, node, status), style = MaterialTheme.typography.titleSmall)
                             }
                             if (running) {
                                 val cpus = st.int("cpus").coerceAtLeast(1)
                                 UsageBar("CPU ($cpus vCPU)", st.dbl("cpu").toFloat(), pct(st.dbl("cpu")))
                                 UsageBar("RAM", frac(st.lng("mem"), st.lng("maxmem")), "${bytes(st.lng("mem"))} / ${bytes(st.lng("maxmem"))}")
                                 if (type == GuestType.LXC && st.lng("maxdisk") > 0)
-                                    UsageBar("Disque", frac(st.lng("disk"), st.lng("maxdisk")), "${bytes(st.lng("disk"))} / ${bytes(st.lng("maxdisk"))}")
-                                KeyValue("Uptime", uptime(st.lng("uptime")))
-                                KeyValue("Réseau ↓/↑", "${bytes(st.lng("netin"))} / ${bytes(st.lng("netout"))}")
+                                    UsageBar(tr("Disque"), frac(st.lng("disk"), st.lng("maxdisk")), "${bytes(st.lng("disk"))} / ${bytes(st.lng("maxdisk"))}")
+                                KeyValue(tr("Uptime"), uptime(st.lng("uptime")))
+                                KeyValue(tr("Réseau ↓/↑"), "${bytes(st.lng("netin"))} / ${bytes(st.lng("netout"))}")
                             } else {
-                                KeyValue("RAM allouée", bytes(st.lng("maxmem")))
-                                if (st.lng("maxdisk") > 0) KeyValue("Disque", bytes(st.lng("maxdisk")))
+                                KeyValue(tr("RAM allouée"), bytes(st.lng("maxmem")))
+                                if (st.lng("maxdisk") > 0) KeyValue(tr("Disque"), bytes(st.lng("maxdisk")))
                             }
                             data.config.str("ostype")?.let { KeyValue("OS", it) }
                             data.config.str("hostname")?.let { KeyValue("Hostname", it) }
                             (data.config.str("net0"))?.let { KeyValue("net0", it.take(70)) }
-                            data.config.str("onboot")?.let { KeyValue("Au démarrage", if (it == "1") "oui" else "non") }
-                            st.str("lock")?.let { KeyValue("Verrou", it) }
+                            data.config.str("onboot")?.let { KeyValue(tr("Au démarrage"), if (it == "1") "oui" else "non") }
+                            st.str("lock")?.let { KeyValue(tr("Verrou"), it) }
                             data.config.str("description")?.let { notesText(it) }?.takeIf { it.isNotBlank() }?.let { KeyValue("Notes", it.take(400)) }
                         }
                     }
@@ -185,38 +187,38 @@ fun GuestScreen(
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 fun ask(a: String, t: String, x: String, d: Boolean = false) { pending = PendingAction(a, t, x, d) }
                                 if (!running) {
-                                    ActionChip("Démarrer", Icons.Default.PlayArrow, Green) { ask("start", "Démarrer $name ?", "Le ${type.label} va démarrer.") }
+                                    ActionChip(tr("Démarrer"), Icons.Default.PlayArrow, Green) { ask("start", tr("Démarrer %s ?", name), tr("Le %s va démarrer.", type.label)) }
                                     if (status == "suspended" || status == "paused")
-                                        ActionChip("Reprendre", Icons.Default.PlayArrow, Green) { ask("resume", "Reprendre $name ?", "Reprise de l'exécution.") }
+                                        ActionChip(tr("Reprendre"), Icons.Default.PlayArrow, Green) { ask("resume", tr("Reprendre %s ?", name), tr("Reprise de l'exécution.")) }
                                 } else {
-                                    ActionChip("Éteindre", Icons.Default.PowerSettingsNew, null) { ask("shutdown", "Éteindre $name ?", "Extinction propre (ACPI / init).") }
-                                    ActionChip("Redémarrer", Icons.Default.RestartAlt, null) { ask("reboot", "Redémarrer $name ?", "Redémarrage propre.") }
+                                    ActionChip(tr("Éteindre"), Icons.Default.PowerSettingsNew, null) { ask("shutdown", tr("Éteindre %s ?", name), tr("Extinction propre (ACPI / init).")) }
+                                    ActionChip(tr("Redémarrer"), Icons.Default.RestartAlt, null) { ask("reboot", tr("Redémarrer %s ?", name), tr("Redémarrage propre.")) }
                                     if (type == GuestType.QEMU)
-                                        ActionChip("Suspendre", Icons.Default.Pause, null) { ask("suspend", "Suspendre $name ?", "La VM sera mise en pause en mémoire.") }
-                                    ActionChip("Arrêt forcé", Icons.Default.Stop, Red) { ask("stop", "Arrêt forcé de $name ?", "Équivaut à débrancher la prise : risque de perte de données.", true) }
+                                        ActionChip(tr("Suspendre"), Icons.Default.Pause, null) { ask("suspend", tr("Suspendre %s ?", name), tr("La VM sera mise en pause en mémoire.")) }
+                                    ActionChip(tr("Arrêt forcé"), Icons.Default.Stop, Red) { ask("stop", tr("Arrêt forcé de %s ?", name), tr("Équivaut à débrancher la prise : risque de perte de données."), true) }
                                 }
                                 ActionChip("Console", Icons.Default.Terminal, null, onConsole)
                                 ActionChip("Snapshot", Icons.Default.CameraAlt, null) { snapDialog = true }
-                                ActionChip("Sauvegarder", Icons.Default.Backup, null) { backupDialog = true }
+                                ActionChip(tr("Sauvegarder"), Icons.Default.Backup, null) { backupDialog = true }
                             }
                         }
                     }
 
                     item { HistorySection(client, "/nodes/$node/${type.api}/$vmid", isNode = false) }
 
-                    item { SectionCard("Snapshots (${data.snapshots.size})") { if (data.snapshots.isEmpty()) Text("Aucun snapshot", style = MaterialTheme.typography.bodySmall) } }
+                    item { SectionCard(tr("Snapshots (%d)", data.snapshots.size)) { if (data.snapshots.isEmpty()) Text(tr("Aucun snapshot"), style = MaterialTheme.typography.bodySmall) } }
                     items(data.snapshots, key = { "s-" + it.name }) { s ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(s.name + if (s.vmstate) " (RAM incluse)" else "", style = MaterialTheme.typography.bodyLarge)
+                                Text(s.name + if (s.vmstate) tr(" (RAM incluse)") else "", style = MaterialTheme.typography.bodyLarge)
                                 Text(listOf(date(s.snaptime), s.description).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 2)
                             }
-                            IconButton(onClick = { snapAction = "rollback" to s }) { Icon(Icons.Default.Restore, "Restaurer") }
-                            IconButton(onClick = { snapAction = "delete" to s }) { Icon(Icons.Default.Delete, "Supprimer", tint = Red) }
+                            IconButton(onClick = { snapAction = "rollback" to s }) { Icon(Icons.Default.Restore, tr("Restaurer")) }
+                            IconButton(onClick = { snapAction = "delete" to s }) { Icon(Icons.Default.Delete, tr("Supprimer"), tint = Red) }
                         }
                     }
 
-                    item { SectionCard("Sauvegardes (${data.backups.size})") { if (data.backups.isEmpty()) Text("Aucune sauvegarde trouvée sur les stockages actifs du nœud", style = MaterialTheme.typography.bodySmall) } }
+                    item { SectionCard(tr("Sauvegardes (%d)", data.backups.size)) { if (data.backups.isEmpty()) Text(tr("Aucune sauvegarde trouvée sur les stockages actifs du nœud"), style = MaterialTheme.typography.bodySmall) } }
                     items(data.backups, key = { "b-" + it.volid }) { b ->
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                             Text(date(b.ctime) + " · " + bytes(b.size), style = MaterialTheme.typography.bodyLarge)
@@ -224,7 +226,7 @@ fun GuestScreen(
                         }
                     }
 
-                    item { SectionCard("Tâches") { if (data.tasks.isEmpty()) Text("Aucune tâche", style = MaterialTheme.typography.bodySmall) } }
+                    item { SectionCard(tr("Tâches")) { if (data.tasks.isEmpty()) Text(tr("Aucune tâche"), style = MaterialTheme.typography.bodySmall) } }
                     items(data.tasks, key = { "t-" + it.upid }) { t -> TaskRow(t) { onTask(t) } }
                 }
             }
@@ -232,9 +234,9 @@ fun GuestScreen(
     }
 
     pending?.let { p ->
-        ConfirmDialog(p.title, p.text, confirm = "Confirmer", danger = p.danger,
+        ConfirmDialog(p.title, p.text, confirm = tr("Confirmer"), danger = p.danger,
             onConfirm = {
-                scope.runAction(snackbar, "Tâche lancée", onDone = { state.refresh() }) {
+                scope.runAction(snackbar, tr("Tâche lancée"), onDone = { state.refresh() }) {
                     client.guestAction(node, type, vmid, p.action)
                 }
             },
@@ -243,11 +245,11 @@ fun GuestScreen(
 
     snapAction?.let { (kind, s) ->
         ConfirmDialog(
-            if (kind == "rollback") "Restaurer « ${s.name} » ?" else "Supprimer « ${s.name} » ?",
-            if (kind == "rollback") "L'état actuel sera perdu et remplacé par celui du snapshot." else "Le snapshot sera supprimé définitivement.",
-            confirm = if (kind == "rollback") "Restaurer" else "Supprimer", danger = true,
+            if (kind == "rollback") tr("Restaurer « %s » ?", s.name) else tr("Supprimer « %s » ?", s.name),
+            if (kind == "rollback") tr("L'état actuel sera perdu et remplacé par celui du snapshot.") else tr("Le snapshot sera supprimé définitivement."),
+            confirm = if (kind == "rollback") tr("Restaurer") else tr("Supprimer"), danger = true,
             onConfirm = {
-                scope.runAction(snackbar, "Tâche lancée", onDone = { state.refresh() }) {
+                scope.runAction(snackbar, tr("Tâche lancée"), onDone = { state.refresh() }) {
                     if (kind == "rollback") client.rollbackSnapshot(node, type, vmid, s.name)
                     else client.deleteSnapshot(node, type, vmid, s.name)
                 }
@@ -262,25 +264,25 @@ fun GuestScreen(
         var withRam by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { snapDialog = false },
-            title = { Text("Nouveau snapshot") },
+            title = { Text(tr("Nouveau snapshot")) },
             text = {
                 Column {
-                    OutlinedTextField(sName, { v -> sName = v.filter { it.isLetterOrDigit() || it == '_' || it == '-' } }, label = { Text("Nom") }, singleLine = true)
+                    OutlinedTextField(sName, { v -> sName = v.filter { it.isLetterOrDigit() || it == '_' || it == '-' } }, label = { Text(tr("Nom")) }, singleLine = true)
                     OutlinedTextField(desc, { desc = it }, label = { Text("Description") })
                     if (type == GuestType.QEMU) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(withRam, { withRam = it }); Text("Inclure la RAM")
+                        Checkbox(withRam, { withRam = it }); Text(tr("Inclure la RAM"))
                     }
                 }
             },
             confirmButton = {
                 TextButton(enabled = sName.isNotBlank() && sName.first().isLetter(), onClick = {
                     snapDialog = false
-                    scope.runAction(snackbar, "Snapshot en cours", onDone = { state.refresh() }) {
+                    scope.runAction(snackbar, tr("Snapshot en cours"), onDone = { state.refresh() }) {
                         client.createSnapshot(node, type, vmid, sName, desc, withRam)
                     }
-                }) { Text("Créer") }
+                }) { Text(tr("Créer")) }
             },
-            dismissButton = { TextButton(onClick = { snapDialog = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { snapDialog = false }) { Text(tr("Annuler")) } },
         )
     }
 
@@ -288,14 +290,14 @@ fun GuestScreen(
         val storages = state.data?.storages.orEmpty()
         var storage by remember { mutableStateOf(storages.firstOrNull { it.type == "pbs" }?.storage ?: storages.firstOrNull()?.storage ?: "") }
         var mode by remember { mutableStateOf("snapshot") }
-        var notes by remember { mutableStateOf("{{guestname}} — depuis PVE Mobile") }
+        var notes by remember { mutableStateOf(tr("{{guestname}} — depuis PVE Mobile")) }
         AlertDialog(
             onDismissRequest = { backupDialog = false },
-            title = { Text("Sauvegarder maintenant") },
+            title = { Text(tr("Sauvegarder maintenant")) },
             text = {
                 Column {
-                    Text("Stockage", style = MaterialTheme.typography.labelMedium)
-                    if (storages.isEmpty()) Text("Aucun stockage de sauvegarde actif sur $node", color = Red)
+                    Text(tr("Stockage"), style = MaterialTheme.typography.labelMedium)
+                    if (storages.isEmpty()) Text(tr("Aucun stockage de sauvegarde actif sur %s", node), color = Red)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         storages.forEach { s ->
                             FilterChip(selected = storage == s.storage, onClick = { storage = s.storage }, label = { Text("${s.storage} (${s.type})") })
@@ -303,7 +305,7 @@ fun GuestScreen(
                     }
                     Text("Mode", style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("snapshot" to "Snapshot", "suspend" to "Suspendu", "stop" to "Arrêt").forEach { (k, l) ->
+                        listOf("snapshot" to "Snapshot", "suspend" to tr("Suspendu"), "stop" to tr("Arrêt")).forEach { (k, l) ->
                             FilterChip(selected = mode == k, onClick = { mode = k }, label = { Text(l) })
                         }
                     }
@@ -313,12 +315,12 @@ fun GuestScreen(
             confirmButton = {
                 TextButton(enabled = storage.isNotBlank(), onClick = {
                     backupDialog = false
-                    scope.runAction(snackbar, "Sauvegarde lancée vers $storage", onDone = { state.refresh() }) {
+                    scope.runAction(snackbar, tr("Sauvegarde lancée vers %s", storage), onDone = { state.refresh() }) {
                         client.backupNow(node, vmid, storage, mode, notes)
                     }
-                }) { Text("Lancer") }
+                }) { Text(tr("Lancer")) }
             },
-            dismissButton = { TextButton(onClick = { backupDialog = false }) { Text("Annuler") } },
+            dismissButton = { TextButton(onClick = { backupDialog = false }) { Text(tr("Annuler")) } },
         )
     }
 }

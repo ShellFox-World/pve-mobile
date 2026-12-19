@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.net.http.SslError
@@ -71,7 +73,7 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
         catch (e: PasswordRequiredException) { askPassword = true; throw e }
     }
 
-    val title = when (kind) { "shell" -> "Shell $node"; else -> "Console $vmid" }
+    val title = when (kind) { "shell" -> tr("Shell %s", node); else -> tr("Console %s", vmid) }
     val url = remember(server, node, kind, vmid) {
         val b = Uri.parse(server.baseUrl).buildUpon().appendPath("")
         when (kind) {
@@ -90,8 +92,8 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
         topBar = {
             TopAppBar(
                 title = { Text(title) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
-                actions = { IconButton(onClick = { webView?.reload() }) { Icon(Icons.Default.Refresh, "Recharger") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
+                actions = { IconButton(onClick = { webView?.reload() }) { Icon(Icons.Default.Refresh, tr("Recharger")) } },
             )
         },
     ) { pad ->
@@ -121,7 +123,7 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                         val cert = error.certificate.x509Certificate
                                         val pin = server.pinnedSha256
                                         if (cert != null && pin != null && sha256Fingerprint(cert).equals(pin, true)) handler.proceed()
-                                        else { handler.cancel(); webError = "Certificat refusé : teste d'abord la connexion dans la fiche du serveur pour l'approuver." }
+                                        else { handler.cancel(); webError = tr("Certificat refusé : teste d'abord la connexion dans la fiche du serveur pour l'approuver.") }
                                     }
                                     override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) {
                                         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(NO_WEBGL_JS, null)
@@ -133,10 +135,10 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
                                         if (request.isForMainFrame || request.url.path?.contains("termproxy") == true || request.url.path?.contains("vncproxy") == true)
                                             webError = "Erreur ${resp.statusCode} ${resp.reasonPhrase ?: ""} sur ${request.url.path}" +
-                                                if (resp.statusCode == 401 || resp.statusCode == 403) " : droits insuffisants (le shell du nœud est réservé à root@pam)." else ""
+                                                if (resp.statusCode == 401 || resp.statusCode == 403) tr(" : droits insuffisants (le shell du nœud est réservé à root@pam).") else ""
                                     }
                                     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                                        if (request.isForMainFrame) webError = "Connexion impossible : ${error.description}"
+                                        if (request.isForMainFrame) webError = tr("Connexion impossible : %s", error.description)
                                     }
                                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                                         request.url.host != Uri.parse(server.baseUrl).host
@@ -168,19 +170,19 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                 Modifier.fillMaxSize().padding(pad).padding(24.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("Mot de passe de ${server.username}", style = MaterialTheme.typography.titleMedium)
+                Text(tr("Mot de passe de %s", server.username), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                Text("La console web de Proxmox demande une session ; un token API ne suffit pas.", style = MaterialTheme.typography.bodySmall)
+                Text(tr("La console web de Proxmox demande une session ; un token API ne suffit pas."), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(12.dp))
-                PasswordField(password, { password = it }, "Mot de passe", Modifier.fillMaxWidth())
-                loader.error?.takeIf { it !is PasswordRequiredException }?.let { Text(it.message ?: "Erreur", color = Red) }
+                PasswordField(password, { password = it }, tr("Mot de passe"), Modifier.fillMaxWidth())
+                loader.error?.takeIf { it !is PasswordRequiredException }?.let { Text(it.message ?: tr("Erreur"), color = Red) }
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = {
                     scope.launch {
                         try { session = client.consoleSession(password); askPassword = false }
                         catch (e: Throwable) { loader.error = e; if (e !is PasswordRequiredException) askPassword = e !is fr.shellfox.pvemobile.api.TfaRequiredException }
                     }
-                }) { Text("Ouvrir la console") }
+                }) { Text(tr("Ouvrir la console")) }
             }
             err != null -> Column(Modifier.padding(pad)) {
                 ErrorPanel(err, server) {

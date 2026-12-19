@@ -50,6 +50,7 @@ private val ShellFoxLight = lightColorScheme(
 fun PveTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val theme by AppPrefs.get(ctx).theme.collectAsState()
+    val language by AppPrefs.get(ctx).language.collectAsState()
     val sysDark = isSystemInDarkTheme()
     val scheme = when (theme) {
         AppPrefs.Theme.SHELLFOX_DARK -> ShellFoxDark
@@ -69,5 +70,6 @@ fun PveTheme(content: @Composable () -> Unit) {
             isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light
         }
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    // changer de langue recompose toute l'appli
+    androidx.compose.runtime.key(language) { MaterialTheme(colorScheme = scheme, content = content) }
 }

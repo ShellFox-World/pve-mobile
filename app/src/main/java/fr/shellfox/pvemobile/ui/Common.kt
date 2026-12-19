@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,16 +72,16 @@ val Grey = Color(0xFF8A8F98)
 
 fun bytes(b: Long): String {
     if (b <= 0) return "0 o"
-    val u = listOf("o", "Ko", "Mo", "Go", "To", "Po")
+    val u = if (I18n.english) listOf("B", "KB", "MB", "GB", "TB", "PB") else listOf("o", "Ko", "Mo", "Go", "To", "Po")
     var v = b.toDouble(); var i = 0
     while (v >= 1024 && i < u.lastIndex) { v /= 1024; i++ }
-    return if (i == 0) "$b o" else String.format(Locale.FRANCE, "%.1f %s", v, u[i])
+    return if (i == 0) "$b ${u[0]}" else String.format(Locale.FRANCE, "%.1f %s", v, u[i])
 }
 
 fun uptime(s: Long): String {
     if (s <= 0) return "—"
     val d = s / 86400; val h = (s % 86400) / 3600; val m = (s % 3600) / 60
-    return when { d > 0 -> "${d} j ${h} h"; h > 0 -> "${h} h ${m} min"; else -> "${m} min" }
+    return when { d > 0 -> tr("%d j %d h", d, h); h > 0 -> "${h} h ${m} min"; else -> "${m} min" }
 }
 
 fun date(epoch: Long): String =
@@ -142,7 +144,7 @@ fun CoroutineScope.runAction(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        "Erreur : ${e.message}"
+        tr("Erreur : %s", e.message)
     }
     onDone()
     snackbar.showSnackbar(msg)
@@ -202,7 +204,7 @@ fun KeyValue(k: String, v: String) {
 fun ConfirmDialog(
     title: String,
     text: String,
-    confirm: String = "Confirmer",
+    confirm: String = tr("Confirmer"),
     danger: Boolean = false,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -216,7 +218,7 @@ fun ConfirmDialog(
                 Text(confirm, color = if (danger) Red else MaterialTheme.colorScheme.primary)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Annuler")) } },
     )
 }
 
@@ -235,13 +237,13 @@ fun ErrorPanel(error: Throwable, server: ServerConfig, onRetry: () -> Unit) {
                 Icon(Icons.Default.Shield, null, tint = Orange, modifier = Modifier.size(40.dp))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (cert.mismatch) "Le certificat de ${server.label} a changé !" else "Certificat non reconnu",
+                    if (cert.mismatch) tr("Le certificat de %s a changé !", server.label) else tr("Certificat non reconnu"),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (cert.mismatch) "Ça peut être un renouvellement normal… ou une interception. Vérifie l'empreinte dans PVE (Nœud → Système → Certificats) avant d'accepter."
-                    else "Proxmox utilise souvent un certificat auto-signé. Compare cette empreinte SHA-256 avec celle affichée dans PVE (Nœud → Système → Certificats).",
+                    if (cert.mismatch) tr("Ça peut être un renouvellement normal… ou une interception. Vérifie l'empreinte dans PVE (Nœud → Système → Certificats) avant d'accepter.")
+                    else tr("Proxmox utilise souvent un certificat auto-signé. Compare cette empreinte SHA-256 avec celle affichée dans PVE (Nœud → Système → Certificats)."),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -251,18 +253,18 @@ fun ErrorPanel(error: Throwable, server: ServerConfig, onRetry: () -> Unit) {
                     ServerStore.get(context).pin(server.id, cert.sha256)
                     PveClient.forget(server.id)
                     onRetry()
-                }) { Text("Faire confiance à ce certificat") }
+                }) { Text(tr("Faire confiance à ce certificat")) }
             }
             error is TfaRequiredException -> {
                 var code by remember { mutableStateOf("") }
                 var err by remember { mutableStateOf<String?>(null) }
                 Icon(Icons.Default.Lock, null, modifier = Modifier.size(40.dp))
                 Spacer(Modifier.height(8.dp))
-                Text("Double authentification", style = MaterialTheme.typography.titleMedium)
+                Text(tr("Double authentification"), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = code, onValueChange = { code = it },
-                    label = { Text("Code TOTP") }, singleLine = true,
+                    label = { Text(tr("Code TOTP")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 err?.let { Text(it, color = Red, style = MaterialTheme.typography.bodySmall) }
@@ -272,19 +274,19 @@ fun ErrorPanel(error: Throwable, server: ServerConfig, onRetry: () -> Unit) {
                         try { PveClient(server).completeTfa(code); onRetry() }
                         catch (e: Throwable) { err = e.message }
                     }
-                }) { Text("Valider") }
+                }) { Text(tr("Valider")) }
             }
             error is PasswordRequiredException -> {
                 Icon(Icons.Default.Lock, null, modifier = Modifier.size(40.dp))
                 Spacer(Modifier.height(8.dp))
-                Text("Aucun mot de passe enregistré pour ${server.label}. Ajoute-le dans la fiche du serveur.", style = MaterialTheme.typography.bodyMedium)
+                Text(tr("Aucun mot de passe enregistré pour %s. Ajoute-le dans la fiche du serveur.", server.label), style = MaterialTheme.typography.bodyMedium)
             }
             else -> {
                 Icon(Icons.Default.ErrorOutline, null, tint = Red, modifier = Modifier.size(40.dp))
                 Spacer(Modifier.height(8.dp))
                 Text(error.message ?: error.javaClass.simpleName, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = onRetry) { Text("Réessayer") }
+                OutlinedButton(onClick = onRetry) { Text(tr("Réessayer")) }
             }
         }
     }

@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.unit.dp
 import fr.shellfox.pvemobile.api.PveClient
 import fr.shellfox.pvemobile.api.PveTask
@@ -51,18 +56,23 @@ fun NodeScreen(
     onGuest: (Resource) -> Unit,
     onTask: (PveTask) -> Unit,
     onShell: () -> Unit,
+    onUpgrade: () -> Unit,
 ) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<String?>(null) }
+    var updates by remember { mutableStateOf<List<kotlinx.serialization.json.JsonObject>?>(null) }
+    var showAllUpdates by remember { mutableStateOf(false) }
 
     val state = rememberLoader(server, node) {
         coroutineScope {
             val st = async { client.nodeStatus(node) }
             val g = async { client.resources().filter { it.node == node && (it.type == "qemu" || it.type == "lxc") }.sortedBy { it.vmid } }
             val t = async { runCatching { client.nodeTasks(node, limit = 30) }.getOrDefault(emptyList()) }
+            val up = async { runCatching { client.aptUpdates(node) }.getOrNull() }
+            updates = up.await()
             Triple(st.await(), g.await(), t.await())
         }
     }
@@ -71,7 +81,7 @@ fun NodeScreen(
         topBar = {
             TopAppBar(
                 title = { Text(node) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
                 actions = { IconButton(onClick = onShell) { Icon(Icons.Default.Terminal, "Shell") } },
             )
         },
@@ -91,36 +101,55 @@ fun NodeScreen(
                     val (st, guests, tasks) = data
                     LazyColumn(Modifier.fillMaxSize()) {
                         item {
-                            SectionCard("État") {
+                            SectionCard(tr("État")) {
                                 val mem = st.obj("memory"); val root = st.obj("rootfs"); val swap = st.obj("swap")
                                 val cpuinfo = st.obj("cpuinfo")
                                 UsageBar("CPU", st.dbl("cpu").toFloat(), pct(st.dbl("cpu")))
                                 mem?.let { UsageBar("RAM", frac(it.lng("used"), it.lng("total")), "${bytes(it.lng("used"))} / ${bytes(it.lng("total"))}") }
                                 swap?.takeIf { it.lng("total") > 0 }?.let { UsageBar("Swap", frac(it.lng("used"), it.lng("total")), "${bytes(it.lng("used"))} / ${bytes(it.lng("total"))}") }
-                                root?.let { UsageBar("Disque racine", frac(it.lng("used"), it.lng("total")), "${bytes(it.lng("used"))} / ${bytes(it.lng("total"))}") }
-                                KeyValue("Uptime", uptime(st.lng("uptime")))
+                                root?.let { UsageBar(tr("Disque racine"), frac(it.lng("used"), it.lng("total")), "${bytes(it.lng("used"))} / ${bytes(it.lng("total"))}") }
+                                KeyValue(tr("Uptime"), uptime(st.lng("uptime")))
                                 (st["loadavg"] as? kotlinx.serialization.json.JsonArray)?.let { la ->
-                                    KeyValue("Charge", la.joinToString(" / ") { (it as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "" })
+                                    KeyValue(tr("Charge"), la.joinToString(" / ") { (it as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "" })
                                 }
-                                cpuinfo?.let { KeyValue("Processeur", "${it.str("model") ?: ""} (${it.int("cpus")} threads)") }
+                                cpuinfo?.let { KeyValue(tr("Processeur"), "${it.str("model") ?: ""} (${it.int("cpus")} threads)") }
                                 st.str("pveversion")?.let { KeyValue("Version", it) }
-                                st.obj("current-kernel")?.str("release")?.let { KeyValue("Noyau", it) }
-                                    ?: st.str("kversion")?.let { KeyValue("Noyau", it.take(60)) }
+                                st.obj("current-kernel")?.str("release")?.let { KeyValue(tr("Noyau"), it) }
+                                    ?: st.str("kversion")?.let { KeyValue(tr("Noyau"), it.take(60)) }
                             }
                         }
                         item { HistorySection(client, "/nodes/$node", isNode = true) }
                         item {
-                            SectionCard("Actions du nœud") {
+                            SectionCard(tr("Actions du nœud")) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     AssistChip(onClick = onShell, label = { Text("Shell") }, leadingIcon = { Icon(Icons.Default.Terminal, null) })
-                                    AssistChip(onClick = { confirm = "reboot" }, label = { Text("Redémarrer") }, leadingIcon = { Icon(Icons.Default.RestartAlt, null) })
-                                    AssistChip(onClick = { confirm = "shutdown" }, label = { Text("Éteindre") }, leadingIcon = { Icon(Icons.Default.PowerSettingsNew, null, tint = Red) })
+                                    AssistChip(onClick = { confirm = "reboot" }, label = { Text(tr("Redémarrer")) }, leadingIcon = { Icon(Icons.Default.RestartAlt, null) })
+                                    AssistChip(onClick = { confirm = "shutdown" }, label = { Text(tr("Éteindre")) }, leadingIcon = { Icon(Icons.Default.PowerSettingsNew, null, tint = Red) })
                                 }
                             }
                         }
-                        item { SectionCard("Invités (${guests.size})") {} }
+                        updates?.let { ups ->
+                            item {
+                                SectionCard(if (ups.isEmpty()) tr("Mises à jour") else tr("Mises à jour (%d)", ups.size)) {
+                                    if (ups.isEmpty()) Text(tr("Le nœud est à jour (d'après la dernière vérification)."), style = MaterialTheme.typography.bodySmall)
+                                    (if (showAllUpdates) ups else ups.take(6)).forEach { u ->
+                                        KeyValue(u.str("Package") ?: "?", "${u.str("OldVersion") ?: ""} → ${u.str("Version") ?: ""}")
+                                    }
+                                    if (ups.size > 6 && !showAllUpdates)
+                                        androidx.compose.material3.TextButton(onClick = { showAllUpdates = true }) { Text(tr("Voir les %d paquets", ups.size)) }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        AssistChip(onClick = {
+                                            scope.runAction(snackbar, tr("Vérification lancée (apt update)")) { client.aptRefresh(node) }
+                                        }, label = { Text(tr("Vérifier")) }, leadingIcon = { Icon(Icons.Default.Refresh, null) })
+                                        if (ups.isNotEmpty())
+                                            AssistChip(onClick = onUpgrade, label = { Text(tr("Mettre à jour")) }, leadingIcon = { Icon(Icons.Default.SystemUpdate, null) })
+                                    }
+                                }
+                            }
+                        }
+                        item { SectionCard(tr("Invités (%d)", guests.size)) {} }
                         items(guests, key = { it.id }) { g -> GuestRow(g) { onGuest(g) } }
-                        item { SectionCard("Tâches récentes") {} }
+                        item { SectionCard(tr("Tâches récentes")) {} }
                         items(tasks, key = { it.upid }) { t -> TaskRow(t) { onTask(t) } }
                     }
                 }
@@ -130,13 +159,13 @@ fun NodeScreen(
 
     confirm?.let { cmd ->
         ConfirmDialog(
-            title = if (cmd == "reboot") "Redémarrer $node ?" else "Éteindre $node ?",
-            text = if (cmd == "reboot") "Tous les invités du nœud seront arrêtés puis relancés selon leur config."
-            else "Le nœud sera éteint. Tu ne pourras pas le rallumer depuis l'appli (prévois l'IPMI/iLO ou le WoL).",
-            confirm = if (cmd == "reboot") "Redémarrer" else "Éteindre",
+            title = if (cmd == "reboot") tr("Redémarrer %s ?", node) else tr("Éteindre %s ?", node),
+            text = if (cmd == "reboot") tr("Tous les invités du nœud seront arrêtés puis relancés selon leur config.")
+            else tr("Le nœud sera éteint. Tu ne pourras pas le rallumer depuis l'appli (prévois l'IPMI/iLO ou le WoL)."),
+            confirm = if (cmd == "reboot") tr("Redémarrer") else tr("Éteindre"),
             danger = true,
             onConfirm = {
-                scope.runAction(snackbar, "Commande envoyée à $node", onDone = { state.refresh() }) {
+                scope.runAction(snackbar, tr("Commande envoyée à %s", node), onDone = { state.refresh() }) {
                     client.nodeCommand(node, cmd)
                 }
             },

@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,41 +52,50 @@ fun SettingsScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Réglages") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                title = { Text(tr("Réglages")) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
             )
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
-            SectionCard("Apparence") {
+            SectionCard(tr("Apparence")) {
                 AppPrefs.Theme.entries.forEach { t ->
                     Row(Modifier.fillMaxWidth().clickable { prefs.setTheme(t) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = theme == t, onClick = { prefs.setTheme(t) })
-                        Text(t.label)
+                        Text(tr(t.label))
                     }
                 }
             }
-            SectionCard("Sécurité") {
+            SectionCard(tr("Langue")) {
+                val lang by prefs.language.collectAsState()
+                listOf("auto" to tr("Automatique (langue du téléphone)"), "fr" to "Français", "en" to "English").forEach { (k, l) ->
+                    Row(Modifier.fillMaxWidth().clickable { prefs.setLanguage(k) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = lang == k, onClick = { prefs.setLanguage(k) })
+                        Text(l)
+                    }
+                }
+            }
+            SectionCard(tr("Sécurité")) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Verrouiller l'appli", style = MaterialTheme.typography.bodyLarge)
+                        Text(tr("Verrouiller l'appli"), style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Empreinte, visage ou code du téléphone à l'ouverture et après 1 min en arrière-plan.",
+                            tr("Empreinte, visage ou code du téléphone à l'ouverture et après 1 min en arrière-plan."),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     Switch(checked = lock, onCheckedChange = { on ->
-                        if (!canUseLock(activity)) { lockMsg = "Aucun verrouillage d'écran n'est configuré sur ce téléphone."; return@Switch }
+                        if (!canUseLock(activity)) { lockMsg = tr("Aucun verrouillage d'écran n'est configuré sur ce téléphone."); return@Switch }
                         // on confirme l'identité avant d'activer ou de désactiver
-                        askBiometric(activity, if (on) "Activer le verrouillage" else "Désactiver le verrouillage",
+                        askBiometric(activity, if (on) tr("Activer le verrouillage") else tr("Désactiver le verrouillage"),
                             onOk = { prefs.setLock(on); lockMsg = null }, onFail = { lockMsg = it })
                     })
                 }
                 lockMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
-            SectionCard("À propos") {
-                TextButton(onClick = { about = true }) { Text("Version, confidentialité, code source") }
+            SectionCard(tr("À propos")) {
+                TextButton(onClick = { about = true }) { Text(tr("Version, confidentialité, code source")) }
             }
         }
     }

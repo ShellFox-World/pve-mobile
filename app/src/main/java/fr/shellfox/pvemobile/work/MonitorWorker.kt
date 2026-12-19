@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.work
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -47,13 +49,13 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             val nodes = try {
                 client.resources("node").also {
                     if (prefs.getBoolean(reachKey, false)) {
-                        notify(server.id.hashCode(), "${server.label} est de nouveau joignable", null)
+                        notify(server.id.hashCode(), tr("%s est de nouveau joignable", server.label), null)
                         prefs.edit().putBoolean(reachKey, false).apply()
                     }
                 }
             } catch (e: Exception) {
                 if (!prefs.getBoolean(reachKey, false)) {
-                    notify(server.id.hashCode(), "${server.label} injoignable", e.message)
+                    notify(server.id.hashCode(), tr("%s injoignable", server.label), e.message)
                     prefs.edit().putBoolean(reachKey, true).apply()
                 }
                 continue
@@ -66,7 +68,7 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 if (down != wasDown) {
                     notify(
                         (server.id + n.name).hashCode(),
-                        if (down) "Nœud ${n.name} hors ligne" else "Nœud ${n.name} de retour",
+                        if (down) tr("Nœud %s hors ligne", n.name) else tr("Nœud %s de retour", n.name),
                         server.label,
                     )
                     prefs.edit().putBoolean(k, down).apply()
@@ -77,12 +79,13 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 ?.filter { it.endtime > since && it.status != null && it.status != "OK" && !it.status.startsWith("WARNINGS") }
                 ?.take(5)
                 ?.forEach { t ->
-                    val what = if (t.type == "vzdump") "Sauvegarde en échec" else "Tâche en échec : ${t.type}"
+                    val what = if (t.type == "vzdump") tr("Sauvegarde en échec") else tr("Tâche en échec : %s", t.type)
                     notify(t.upid.hashCode(), "$what ${t.id}".trim(), "${server.label} / ${t.node} — ${t.status}")
                 }
 
             prefs.edit().putLong(keyLast, now).apply()
         }
+        runCatching { fr.shellfox.pvemobile.widget.WidgetUpdater.refresh(applicationContext) } // widget à jour toutes les 15 min
         return Result.success()
     }
 
@@ -108,7 +111,7 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         const val CHANNEL = "alerts"
 
         fun createChannel(ctx: Context) {
-            val ch = NotificationChannel(CHANNEL, "Alertes serveurs", NotificationManager.IMPORTANCE_HIGH)
+            val ch = NotificationChannel(CHANNEL, tr("Alertes serveurs"), NotificationManager.IMPORTANCE_HIGH)
             ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         }
 

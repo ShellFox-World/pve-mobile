@@ -15,6 +15,7 @@
         android:theme="@style/Theme.PveMobile">
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTask"
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize">
@@ -22,6 +23,22 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Lien d'ajout de serveur : pvemobile://add?host=… (QR code lu par l'appareil photo) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pvemobile" android:host="add" />
+            </intent-filter>
         </activity>
+        <receiver
+            android:name=".widget.ServersWidgetReceiver"
+            android:exported="true"
+            android:label="Serveurs Proxmox">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/servers_widget_info" />
+        </receiver>
     </application>
 </manifest>

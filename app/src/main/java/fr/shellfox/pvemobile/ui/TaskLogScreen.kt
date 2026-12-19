@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,7 +57,7 @@ fun TaskLogScreen(serverId: String, node: String, upid: String, onBack: () -> Un
             TopAppBar(
                 title = {
                     Column {
-                        Text("Journal de tâche")
+                        Text(tr("Journal de tâche"))
                         val st = state.data?.first
                         Text(
                             st?.let { "${it.str("type")} ${it.str("id") ?: ""} — ${it.str("exitstatus") ?: it.str("status")}" } ?: "",
@@ -63,7 +65,7 @@ fun TaskLogScreen(serverId: String, node: String, upid: String, onBack: () -> Un
                         )
                     }
                 },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
             )
         },
     ) { pad ->

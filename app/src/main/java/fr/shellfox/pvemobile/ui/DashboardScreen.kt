@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,14 +95,14 @@ fun DashboardScreen(
         while (true) { delay(10_000); if (state.error == null) state.refresh() }
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val tabs = listOf("Nœuds", "Invités", "Stockage", "Tâches")
+    val tabs = listOf(tr("Nœuds"), tr("Invités"), tr("Stockage"), tr("Tâches"))
 
     Scaffold(
         topBar = {
             Column {
                 TopAppBar(
                     title = { Text(server.label) },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
                 )
                 PrimaryTabRow(selectedTabIndex = tab) {
                     tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
@@ -145,15 +147,15 @@ private fun NodesTab(res: List<Resource>, onNode: (String) -> Unit) {
                         Spacer(Modifier.width(8.dp))
                         Text(n.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         val g = guests.filter { it.node == n.name && !it.template }
-                        Text("${g.count { it.isRunning }}/${g.size} actifs", style = MaterialTheme.typography.labelMedium)
+                        Text(tr("%d/%d actifs", g.count { it.isRunning }, g.size), style = MaterialTheme.typography.labelMedium)
                     }
                     if (n.isRunning) {
-                        UsageBar("CPU (${n.maxcpu} cœurs)", n.cpu.toFloat(), pct(n.cpu))
+                        UsageBar(tr("CPU (%d cœurs)", n.maxcpu), n.cpu.toFloat(), pct(n.cpu))
                         UsageBar("RAM", frac(n.mem, n.maxmem), "${bytes(n.mem)} / ${bytes(n.maxmem)}")
-                        UsageBar("Disque racine", frac(n.disk, n.maxdisk), "${bytes(n.disk)} / ${bytes(n.maxdisk)}")
-                        Text("Uptime ${uptime(n.uptime)}", style = MaterialTheme.typography.bodySmall)
+                        UsageBar(tr("Disque racine"), frac(n.disk, n.maxdisk), "${bytes(n.disk)} / ${bytes(n.maxdisk)}")
+                        Text(tr("Uptime %s", uptime(n.uptime)), style = MaterialTheme.typography.bodySmall)
                     } else {
-                        Text("Hors ligne", color = Red, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("Hors ligne"), color = Red, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -179,12 +181,12 @@ private fun GuestsTab(serverId: String, res: List<Resource>, onGuest: (Resource)
     }
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
-            query, { query = it }, singleLine = true, placeholder = { Text("Nom, VMID, tag…") },
+            query, { query = it }, singleLine = true, placeholder = { Text(tr("Nom, VMID, tag…")) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         )
         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Tous ${all.size}", "Actifs", "Arrêtés", "Modèles", "★ Favoris").forEachIndexed { i, l ->
+            listOf(tr("Tous %d", all.size), tr("Actifs"), tr("Arrêtés"), tr("Modèles"), tr("★ Favoris")).forEachIndexed { i, l ->
                 if (i == 4 && all.none { isFav(it) }) return@forEachIndexed
                 FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) })
             }
@@ -210,8 +212,8 @@ fun GuestRow(g: Resource, favorite: Boolean = false, onClick: () -> Unit) {
             Text((if (favorite) "★ " else "") + "${g.vmid} · ${g.name}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = buildString {
                 append(g.guestType.label); append(" · "); append(g.node)
-                if (g.isRunning) { append(" · CPU "); append(pct(g.cpu)); append(" · "); append(bytes(g.mem)) }
-                else if (g.template) append(" · modèle") else { append(" · "); append(g.status) }
+                if (g.isRunning) { append(tr(" · CPU ")); append(pct(g.cpu)); append(" · "); append(bytes(g.mem)) }
+                else if (g.template) append(tr(" · modèle")) else { append(" · "); append(g.status) }
                 if (g.tags.isNotBlank()) { append(" · #"); append(g.tags.replace(";", " #")) }
             }
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -240,7 +242,7 @@ private fun StorageTab(res: List<Resource>) {
 @Composable
 fun TasksList(tasks: List<PveTask>, onTask: (PveTask) -> Unit) {
     if (tasks.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Aucune tâche récente") }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(tr("Aucune tâche récente")) }
         return
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
@@ -283,4 +285,4 @@ private val taskNames = mapOf(
     "qmigrate" to "Migration VM", "vzmigrate" to "Migration CT", "imgcopy" to "Copie d'image",
 )
 
-fun taskLabel(t: PveTask) = (taskNames[t.type] ?: t.type) + (if (t.id.isNotBlank()) " ${t.id}" else "")
+fun taskLabel(t: PveTask) = (taskNames[t.type]?.let { tr(it) } ?: t.type) + (if (t.id.isNotBlank()) " ${t.id}" else "")

@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import android.annotation.SuppressLint
 import android.util.Base64
 import android.view.inputmethod.InputMethodManager
@@ -62,7 +64,7 @@ import okio.ByteString
 /**
  * Terminal natif : l'appli ouvre elle-même le termproxy de Proxmox (websocket) et affiche
  * le flux dans un xterm.js embarqué. Pas de page web de Proxmox, pas de cookie : le token API suffit.
- * kind : "lxc" (console d'un conteneur) ou "shell" (shell du nœud).
+ * kind : "lxc" (console d'un conteneur), "shell" (shell du nœud) ou "upgrade" (mise à jour du nœud).
  */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,9 +75,9 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val path = if (kind == "lxc") "/nodes/$node/lxc/$vmid" else "/nodes/$node"
-    val title = if (kind == "lxc") "Console $vmid" else "Shell $node"
+    val title = when (kind) { "lxc" -> tr("Console %s", vmid); "upgrade" -> tr("Mise à jour de %s", node); else -> tr("Shell %s", node) }
 
-    var status by remember { mutableStateOf("Connexion…") }
+    var status by remember { mutableStateOf(tr("Connexion…")) }
     var error by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var socket by remember { mutableStateOf<WebSocket?>(null) }
@@ -119,16 +121,20 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
 
     fun connect() {
         if (server.demo) {
-            status = "Mode démo"; live.set(true)
-            writeText(fr.shellfox.pvemobile.api.DemoBackend.shellBanner(target) + fr.shellfox.pvemobile.api.DemoBackend.shellPrompt(target))
+            status = tr("Mode démo"); live.set(true)
+            writeText(
+                fr.shellfox.pvemobile.api.DemoBackend.shellBanner(target) +
+                    (if (kind == "upgrade") fr.shellfox.pvemobile.api.DemoBackend.shellRun("apt-full-upgrade", target) else "") +
+                    fr.shellfox.pvemobile.api.DemoBackend.shellPrompt(target),
+            )
             js("termFocus()")
             return
         }
-        error = null; status = "Connexion…"; live.set(false)
+        error = null; status = tr("Connexion…"); live.set(false)
         socket?.close(1000, null)
         scope.launch {
             try {
-                val t = client.termProxy(path)
+                val t = client.termProxy(path, if (kind == "upgrade") "upgrade" else null)
                 socket = client.openTerminal(path, t, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         webSocket.send("${t.user}:${t.ticket}\n")
@@ -139,12 +145,12 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                         if (!live.get()) {
                             if (b.size >= 2 && b[0] == 'O'.code.toByte() && b[1] == 'K'.code.toByte()) {
                                 live.set(true)
-                                status = "Connecté"
+                                status = tr("Connecté")
                                 webSocket.send("1:${size.first}:${size.second}:")
                                 if (b.size > 2) writeBytes(b.copyOfRange(2, b.size))
                                 js("termFocus()")
                             } else {
-                                error = "Refusé par Proxmox : ${String(b).take(120)}"
+                                error = tr("Refusé par Proxmox : %s", String(b).take(120))
                                 webSocket.close(1000, null)
                             }
                             return
@@ -153,19 +159,19 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                         writeBytes(b)
                     }
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                        status = "Déconnecté"; live.set(false)
-                        writeText("\r\n\u001b[33m[session terminée]\u001b[0m\r\n")
+                        status = tr("Déconnecté"); live.set(false)
+                        writeText("\r\n\u001b[33m[" + tr("session terminée") + "]\u001b[0m\r\n")
                     }
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                        live.set(false); status = "Déconnecté"
+                        live.set(false); status = tr("Déconnecté")
                         error = when (response?.code) {
-                            401, 403 -> "Accès refusé (${response.code}). Le shell du nœud exige root@pam ; la console d'un conteneur exige le droit VM.Console."
-                            else -> "Connexion perdue : ${t.message ?: t.javaClass.simpleName}"
+                            401, 403 -> tr("Accès refusé (%d). Le shell du nœud exige root@pam ; la console d'un conteneur exige le droit VM.Console.", response.code)
+                            else -> tr("Connexion perdue : %s", t.message ?: t.javaClass.simpleName)
                         }
                     }
                 })
             } catch (e: Throwable) {
-                status = "Erreur"
+                status = tr("Erreur")
                 error = e.message ?: e.javaClass.simpleName
             }
         }
@@ -180,15 +186,15 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                     Column {
                         Text(title)
                         Text(
-                            status + (if (sendFailed) " · envoi impossible" else ""),
+                            status + (if (sendFailed) tr(" · envoi impossible") else ""),
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
                 },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
                 actions = {
-                    IconButton(onClick = { runCatching { cmdFocus.requestFocus() }; keyboard?.show() }) { Icon(Icons.Default.Keyboard, "Clavier") }
-                    IconButton(onClick = { js("term.reset()"); generation++; connect() }) { Icon(Icons.Default.Refresh, "Reconnecter") }
+                    IconButton(onClick = { runCatching { cmdFocus.requestFocus() }; keyboard?.show() }) { Icon(Icons.Default.Keyboard, tr("Clavier")) }
+                    IconButton(onClick = { js("term.reset()"); generation++; connect() }) { Icon(Icons.Default.Refresh, tr("Reconnecter")) }
                 },
             )
         },
@@ -235,12 +241,12 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                     onValueChange = { cmd = it },
                     modifier = Modifier.weight(1f).focusRequester(cmdFocus),
                     singleLine = true,
-                    placeholder = { Text("Commande, puis Entrée") },
+                    placeholder = { Text(tr("Commande, puis Entrée")) },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Send, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onSend = { sendCmd() }),
                 )
-                IconButton(onClick = { sendCmd() }) { Icon(Icons.AutoMirrored.Filled.Send, "Envoyer") }
+                IconButton(onClick = { sendCmd() }) { Icon(Icons.AutoMirrored.Filled.Send, tr("Envoyer")) }
             }
             // Touches absentes du clavier Android
             Row(
@@ -249,7 +255,7 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
             ) {
                 FilterChip(selected = ctrl, onClick = { ctrl = !ctrl }, label = { Text("Ctrl") })
                 listOf(
-                    "⏎ Entrée" to "\r", "Échap" to "\u001b", "Tab" to "\t", "^C" to "\u0003", "^D" to "\u0004",
+                    tr("⏎ Entrée") to "\r", tr("Échap") to "\u001b", "Tab" to "\t", "^C" to "\u0003", "^D" to "\u0004",
                     "↑" to "\u001b[A", "↓" to "\u001b[B", "←" to "\u001b[D", "→" to "\u001b[C",
                     "|" to "|", "/" to "/", "-" to "-", "~" to "~",
                 ).forEach { (label, seq) ->

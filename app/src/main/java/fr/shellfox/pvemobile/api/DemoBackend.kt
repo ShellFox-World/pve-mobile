@@ -113,6 +113,8 @@ object DemoBackend {
             p.size == 3 && p[0] == "nodes" && p[2] == "status" ->
                 if (method == "GET") nodeStatus(p[1]) else JsonPrimitive(addTask(p[1], params["command"] ?: "reboot", ""))
             p.lastOrNull() == "rrddata" -> rrd(p, params["timeframe"] ?: "hour")
+            p.size == 4 && p[2] == "apt" && p[3] == "update" ->
+                if (method == "GET") aptList() else JsonPrimitive(addTask(p[1], "aptupdate", ""))
             p.size == 3 && p[0] == "nodes" && p[2] == "tasks" ->
                 JsonArray(tasks.filter { it.node == p[1] && (params["vmid"] == null || it.id == params["vmid"]) }.map(::taskJson))
             p.size == 5 && p[2] == "tasks" && p[4] == "status" -> taskStatus(p[3])
@@ -327,6 +329,18 @@ object DemoBackend {
         }
     }
 
+    private fun aptList(): JsonArray = JsonArray(
+        listOf(
+            Triple("pve-manager", "9.1.2", "9.1.3"), Triple("proxmox-kernel-6.17", "6.17.2-1", "6.17.4-1"),
+            Triple("qemu-server", "9.0.18", "9.0.21"), Triple("openssl", "3.5.1-1", "3.5.1-1+deb13u1"),
+        ).map { (pkg, old, new) ->
+            buildJsonObject {
+                put("Package", pkg); put("OldVersion", old); put("Version", new)
+                put("Title", "Mise à jour de $pkg"); put("Origin", if (pkg == "openssl") "Debian" else "Proxmox")
+            }
+        },
+    )
+
     // ------------------------------------------------------------------ terminal simulé
 
     fun shellBanner(target: String) =
@@ -346,6 +360,7 @@ object DemoBackend {
         "qm" -> guests.filter { it.type == "qemu" }.joinToString("") { "%6d %-20s %-8s\r\n".format(it.vmid, it.name, it.status) }
         "pct" -> guests.filter { it.type == "lxc" }.joinToString("") { "%6d %-8s %s\r\n".format(it.vmid, it.status, it.name) }
         "clear" -> "\u001b[2J\u001b[H"
+        "apt-full-upgrade" -> "Starting system upgrade: apt-get dist-upgrade\r\nThe following packages will be upgraded:\r\n  openssl pve-manager proxmox-kernel-6.17 qemu-server\r\n4 upgraded, 0 newly installed, 0 to remove.\r\n\u001b[33m(mode démo : rien n'est réellement installé)\u001b[0m\r\nYour System is up-to-date\r\n\r\n"
         else -> "${cmd.trim().split(" ").first()}: commande non simulée en mode démo\r\n"
     }
 }

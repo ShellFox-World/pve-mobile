@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.api
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import fr.shellfox.pvemobile.data.AuthMode
 import fr.shellfox.pvemobile.data.ServerConfig
 import kotlinx.coroutines.Dispatchers
@@ -20,8 +22,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class PveApiException(val code: Int, message: String) : Exception(message)
-class TfaRequiredException : Exception("Code de double authentification requis")
-class PasswordRequiredException : Exception("Mot de passe requis pour cette action")
+class TfaRequiredException : Exception(tr("Code de double authentification requis"))
+class PasswordRequiredException : Exception(tr("Mot de passe requis pour cette action"))
 
 data class Session(val ticket: String, val csrf: String, val username: String, val createdAt: Long) {
     // Un ticket PVE vaut 2 h ; on le renouvelle avant.
@@ -58,7 +60,7 @@ class PveClient(private val server: ServerConfig) {
     private suspend fun ticketLogin(username: String, password: String): Session {
         val body = FormBody.Builder().add("username", username).add("password", password).build()
         val data = execRaw(Request.Builder().url(url("/access/ticket")).post(body).build(), auth = false).asObj()
-        val ticket = data.str("ticket") ?: throw PveApiException(401, "Identifiants refusés")
+        val ticket = data.str("ticket") ?: throw PveApiException(401, tr("Identifiants refusés"))
         if (data.int("NeedTFA") == 1) {
             pendingTfa[server.id] = PendingTfa(ticket, data.str("username") ?: username)
             throw TfaRequiredException()
@@ -69,7 +71,7 @@ class PveClient(private val server: ServerConfig) {
 
     /** Termine un login 2FA avec un code TOTP (ou "recovery:xxxx"). */
     suspend fun completeTfa(code: String): Session {
-        val p = pendingTfa[server.id] ?: throw PveApiException(400, "Aucune connexion 2FA en attente")
+        val p = pendingTfa[server.id] ?: throw PveApiException(400, tr("Aucune connexion 2FA en attente"))
         val answer = if (code.contains(":")) code.trim() else "totp:${code.trim()}"
         val body = FormBody.Builder()
             .add("username", p.username)
@@ -79,7 +81,7 @@ class PveClient(private val server: ServerConfig) {
         val data = execRaw(Request.Builder().url(url("/access/ticket")).post(body).build(), auth = false).asObj()
         pendingTfa.remove(server.id)
         return Session(
-            data.str("ticket") ?: throw PveApiException(401, "Code 2FA refusé"),
+            data.str("ticket") ?: throw PveApiException(401, tr("Code 2FA refusé")),
             data.str("CSRFPreventionToken") ?: "",
             data.str("username") ?: p.username,
             System.currentTimeMillis(),
@@ -97,7 +99,7 @@ class PveClient(private val server: ServerConfig) {
      * de session, même si l'API est utilisée avec un token.
      */
     suspend fun consoleSession(passwordOverride: String? = null): Session {
-        if (server.demo) throw PveApiException(0, "Mode démo : la console graphique des VM n'est pas simulée. Le terminal des conteneurs et du nœud, lui, l'est.")
+        if (server.demo) throw PveApiException(0, tr("Mode démo : la console graphique des VM n'est pas simulée. Le terminal des conteneurs et du nœud, lui, l'est."))
         sessions[server.id]?.takeIf { it.valid }?.let { return it }
         val pwd = passwordOverride?.takeIf { it.isNotBlank() } ?: server.password
         if (pwd.isBlank()) throw PasswordRequiredException()
@@ -225,6 +227,12 @@ class PveClient(private val server: ServerConfig) {
     suspend fun rrd(path: String, timeframe: String): List<JsonObject> =
         get("$path/rrddata", mapOf("timeframe" to timeframe, "cf" to "AVERAGE")).objects()
 
+    /** Paquets en attente de mise à jour sur un nœud (cache apt de Proxmox). */
+    suspend fun aptUpdates(node: String): List<JsonObject> = get("/nodes/$node/apt/update").objects()
+
+    /** Rafraîchit la liste des paquets (apt update), renvoie l'UPID de la tâche. */
+    suspend fun aptRefresh(node: String): String = (post("/nodes/$node/apt/update") as? JsonPrimitive)?.content ?: ""
+
     suspend fun clusterTasks(): List<PveTask> =
         get("/cluster/tasks").objects().map(PveTask::from).sortedByDescending { it.starttime }
 
@@ -247,8 +255,8 @@ class PveClient(private val server: ServerConfig) {
     data class TermTicket(val port: Int, val ticket: String, val user: String)
 
     /** path : "/nodes/{node}" (shell du nœud) ou "/nodes/{node}/lxc/{vmid}" */
-    suspend fun termProxy(path: String): TermTicket {
-        val d = post("$path/termproxy").asObj()
+    suspend fun termProxy(path: String, cmd: String? = null): TermTicket {
+        val d = post("$path/termproxy", cmd?.let { mapOf("cmd" to it) } ?: emptyMap()).asObj()
         return TermTicket(d.str("port")!!.toInt(), d.str("ticket")!!, d.str("user") ?: server.username)
     }
 

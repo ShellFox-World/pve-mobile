@@ -36,12 +36,19 @@ import fr.shellfox.pvemobile.ui.ServerListScreen
 import fr.shellfox.pvemobile.ui.TaskLogScreen
 
 class MainActivity : FragmentActivity() {
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); handleLink(intent) }
+
+    private fun handleLink(intent: android.content.Intent?) {
+        intent?.data?.toString()?.takeIf { it.startsWith("pvemobile://add") }?.let { fr.shellfox.pvemobile.data.QrLink.pending.value = it }
+    }
+
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        handleLink(intent)
         setContent { PveTheme { LockGate { AppNav() } } }
     }
 }
@@ -60,11 +67,18 @@ fun AppNav() {
                 onOpen = { nav.navigate("server/$it") },
                 onEdit = { id -> nav.navigate(if (id == null) "edit" else "edit?id=$id") },
                 onSettings = { nav.navigate("settings") },
+                onQr = { link -> fr.shellfox.pvemobile.data.QrLink.pending.value = null; nav.navigate("edit?qr=${enc(link)}") },
             )
         }
         composable("settings") { SettingsScreen(onBack = back) }
-        composable("edit?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
-            ServerEditScreen(it.arguments?.getString("id"), onBack = back)
+        composable(
+            "edit?id={id}&qr={qr}",
+            arguments = listOf(
+                navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("qr") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+        ) {
+            ServerEditScreen(it.arguments?.getString("id"), onBack = back, qr = it.arguments?.getString("qr"))
         }
         composable("server/{sid}") { e ->
             val sid = e.arguments!!.getString("sid")!!
@@ -84,6 +98,7 @@ fun AppNav() {
                 onGuest = { g -> nav.navigate("guest/$sid/${enc(g.node)}/${g.type}/${g.vmid}") },
                 onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
                 onShell = { nav.navigate("console/$sid/${enc(node)}/shell/0") },
+                onUpgrade = { nav.navigate("console/$sid/${enc(node)}/upgrade/0") },
             )
         }
         composable(

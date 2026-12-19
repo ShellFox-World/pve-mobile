@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -79,16 +81,16 @@ fun LockGate(content: @Composable () -> Unit) {
 
     if (!enabled || unlocked) { content(); return }
 
-    fun unlock() = askBiometric(activity, "Déverrouiller PVE Mobile", onOk = { unlocked = true; message = null }, onFail = { message = it })
+    fun unlock() = askBiometric(activity, tr("Déverrouiller PVE Mobile"), onOk = { unlocked = true; message = null }, onFail = { message = it })
     LaunchedEffect(Unit) { unlock() }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Default.Fingerprint, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(16.dp))
-            Text("PVE Mobile est verrouillé", style = MaterialTheme.typography.titleLarge)
+            Text(tr("PVE Mobile est verrouillé"), style = MaterialTheme.typography.titleLarge)
             message?.let { Spacer(Modifier.height(8.dp)); Text(it, color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(24.dp))
-            Button(onClick = { unlock() }) { Text("Déverrouiller") }
+            Button(onClick = { unlock() }) { Text(tr("Déverrouiller")) }
         }
     }
 }

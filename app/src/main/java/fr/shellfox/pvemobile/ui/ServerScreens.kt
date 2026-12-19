@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,24 +68,26 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit, onSettings: () -> Unit) {
+fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit, onSettings: () -> Unit, onQr: (String) -> Unit = {}) {
     var showAbout by remember { mutableStateOf(false) }
     if (showAbout) AboutDialog(onDismiss = { showAbout = false })
     val store = ServerStore.get(LocalContext.current)
     val servers by store.servers.collectAsState()
+    val pendingQr by fr.shellfox.pvemobile.data.QrLink.pending.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(pendingQr) { if (pendingQr != null) onQr(pendingQr!!) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Serveurs Proxmox") },
+                title = { Text(tr("Serveurs Proxmox")) },
                 actions = {
-                    IconButton(onClick = { showAbout = true }) { Icon(Icons.Outlined.Info, "À propos") }
-                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Réglages") }
+                    IconButton(onClick = { showAbout = true }) { Icon(Icons.Outlined.Info, tr("À propos")) }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, tr("Réglages")) }
                 },
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { onEdit(null) }) { Icon(Icons.Default.Add, "Ajouter") }
+            FloatingActionButton(onClick = { onEdit(null) }) { Icon(Icons.Default.Add, tr("Ajouter")) }
         },
     ) { pad ->
         if (servers.isEmpty()) {
@@ -92,21 +97,21 @@ fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit, onSett
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(Icons.Default.Dns, null, Modifier.padding(8.dp))
-                Text("Aucun serveur", style = MaterialTheme.typography.titleMedium)
+                Text(tr("Aucun serveur"), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Ajoute un hôte Proxmox VE avec un token API (recommandé) ou un identifiant + mot de passe.",
+                    tr("Ajoute un hôte Proxmox VE avec un token API (recommandé) ou un identifiant + mot de passe."),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = { onEdit(null) }) { Text("Ajouter un serveur") }
+                Button(onClick = { onEdit(null) }) { Text(tr("Ajouter un serveur")) }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = { store.upsert(ServerConfig.demo()); onOpen(ServerConfig.DEMO_ID) }) {
-                    Text("Essayer sans serveur (mode démo)")
+                    Text(tr("Essayer sans serveur (mode démo)"))
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Un faux cluster pour découvrir l'appli : rien n'est envoyé nulle part.",
+                    tr("Un faux cluster pour découvrir l'appli : rien n'est envoyé nulle part."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -120,7 +125,7 @@ fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit, onSett
                     TextButton(
                         onClick = { store.upsert(ServerConfig.demo()); onOpen(ServerConfig.DEMO_ID) },
                         modifier = Modifier.padding(horizontal = 12.dp),
-                    ) { Text("Ajouter le serveur de démo") }
+                    ) { Text(tr("Ajouter le serveur de démo")) }
                 }
             }
         }
@@ -149,27 +154,34 @@ private fun ServerCard(server: ServerConfig, onClick: () -> Unit, onEdit: () -> 
                 Text(server.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("${server.host}:${server.port}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val line = when {
-                    summary.error != null -> summary.error?.message?.take(80) ?: "Erreur"
+                    summary.error != null -> summary.error?.message?.take(80) ?: tr("Erreur")
                     res != null -> {
                         val nodes = res.filter { it.type == "node" }
                         val guests = res.filter { (it.type == "qemu" || it.type == "lxc") && !it.template }
-                        "${nodes.count { it.isRunning }}/${nodes.size} nœud(s) · ${guests.count { it.isRunning }}/${guests.size} invité(s) actifs"
+                        tr("%d/%d nœud(s) · %d/%d invité(s) actifs", nodes.count { it.isRunning }, nodes.size, guests.count { it.isRunning }, guests.size)
                     }
-                    else -> "Connexion…"
+                    else -> tr("Connexion…")
                 }
                 Text(line, style = MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Modifier") }
+            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, tr("Modifier")) }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServerEditScreen(serverId: String?, onBack: () -> Unit) {
+fun ServerEditScreen(serverId: String?, onBack: () -> Unit, qr: String? = null) {
     val store = ServerStore.get(LocalContext.current)
     val existing = remember(serverId) { serverId?.let { store.get(it) } }
-    var s by remember { mutableStateOf(existing ?: ServerConfig()) }
+    var s by remember { mutableStateOf(existing ?: qr?.let { fr.shellfox.pvemobile.data.QrLink.parse(it) } ?: ServerConfig()) }
+    var qrMessage by remember { mutableStateOf<String?>(if (qr != null && existing == null) tr("Rempli depuis le QR code : vérifie puis enregistre.") else null) }
+    val scanner = androidx.activity.compose.rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { r ->
+        val text = r.contents ?: return@rememberLauncherForActivityResult
+        val parsed = fr.shellfox.pvemobile.data.QrLink.parse(text, s)
+        if (parsed != null) { s = parsed; qrMessage = tr("Rempli depuis le QR code : vérifie puis enregistre.") }
+        else qrMessage = tr("Ce QR code n'est pas un lien PVE Mobile (pvemobile://add?…).")
+    }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testError by remember { mutableStateOf<Throwable?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -183,7 +195,7 @@ fun ServerEditScreen(serverId: String?, onBack: () -> Unit) {
         s = current
         PveClient.forget(current.id)
         scope.launch {
-            try { testResult = "Connecté — Proxmox VE ${PveClient(current).version()}" }
+            try { testResult = tr("Connecté — Proxmox VE %s", PveClient(current).version()) }
             catch (e: Throwable) { testError = e }
             finally { testing = false }
         }
@@ -192,13 +204,13 @@ fun ServerEditScreen(serverId: String?, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (existing == null) "Nouveau serveur" else "Modifier ${existing.label}") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
+                title = { Text(if (existing == null) tr("Nouveau serveur") else tr("Modifier %s", existing.label)) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
                 actions = {
                     TextButton(
                         enabled = s.host.isNotBlank(),
                         onClick = { store.upsert(s.copy(pinnedSha256 = store.get(s.id)?.pinnedSha256 ?: s.pinnedSha256)); PveClient.forget(s.id); onBack() },
-                    ) { Text("Enregistrer") }
+                    ) { Text(tr("Enregistrer")) }
                 },
             )
         },
@@ -207,11 +219,27 @@ fun ServerEditScreen(serverId: String?, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OutlinedTextField(s.name, { s = s.copy(name = it) }, label = { Text("Nom (ex. Box2)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(
+                onClick = {
+                    scanner.launch(
+                        com.journeyapps.barcodescanner.ScanOptions()
+                            .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
+                            .setPrompt(tr("Scanne le QR code affiché par pve-mobile-qr sur ton nœud"))
+                            .setBeepEnabled(false).setOrientationLocked(false),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Icon(Icons.Default.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(tr("Scanner un QR code")) }
+            qrMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+            if (existing == null && qrMessage == null) Text(
+                tr("Pour générer le QR code, lance sur le nœud :") + " bash <(curl -fsSL https://raw.githubusercontent.com/ShellFox-World/pve-mobile/main/tools/pve-mobile-qr.sh)",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(s.name, { s = s.copy(name = it) }, label = { Text(tr("Nom (ex. Box2)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     s.host, { s = s.copy(host = it.trim(), pinnedSha256 = null) },
-                    label = { Text("Hôte / IP") }, singleLine = true, modifier = Modifier.weight(1f),
+                    label = { Text(tr("Hôte / IP")) }, singleLine = true, modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 OutlinedTextField(
@@ -221,66 +249,66 @@ fun ServerEditScreen(serverId: String?, onBack: () -> Unit) {
                 )
             }
 
-            Text("Authentification", style = MaterialTheme.typography.titleSmall)
+            Text(tr("Authentification"), style = MaterialTheme.typography.titleSmall)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 AuthMode.entries.forEachIndexed { i, mode ->
                     SegmentedButton(
                         selected = s.authMode == mode,
                         onClick = { s = s.copy(authMode = mode) },
                         shape = SegmentedButtonDefaults.itemShape(i, AuthMode.entries.size),
-                    ) { Text(if (mode == AuthMode.TOKEN) "Token API" else "Mot de passe") }
+                    ) { Text(if (mode == AuthMode.TOKEN) tr("Token API") else tr("Mot de passe")) }
                 }
             }
-            OutlinedTextField(s.username, { s = s.copy(username = it.trim()) }, label = { Text("Utilisateur (user@realm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(s.username, { s = s.copy(username = it.trim()) }, label = { Text(tr("Utilisateur (user@realm)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
             if (s.authMode == AuthMode.TOKEN) {
-                OutlinedTextField(s.tokenId, { s = s.copy(tokenId = it.trim()) }, label = { Text("ID du token (après le !)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                PasswordField(s.tokenSecret, { s = s.copy(tokenSecret = it.trim()) }, "Secret du token (UUID)", Modifier.fillMaxWidth())
-                PasswordField(s.password, { s = s.copy(password = it) }, "Mot de passe (optionnel, pour la console)", Modifier.fillMaxWidth())
+                OutlinedTextField(s.tokenId, { s = s.copy(tokenId = it.trim()) }, label = { Text(tr("ID du token (après le !)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                PasswordField(s.tokenSecret, { s = s.copy(tokenSecret = it.trim()) }, tr("Secret du token (UUID)"), Modifier.fillMaxWidth())
+                PasswordField(s.password, { s = s.copy(password = it) }, tr("Mot de passe (optionnel, pour la console)"), Modifier.fillMaxWidth())
                 Text(
-                    "La console web de PVE n'accepte pas les tokens : le mot de passe sert seulement à ouvrir la console. Laisse vide pour qu'il soit demandé à chaque fois.",
+                    tr("La console web de PVE n'accepte pas les tokens : le mot de passe sert seulement à ouvrir la console. Laisse vide pour qu'il soit demandé à chaque fois."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                PasswordField(s.password, { s = s.copy(password = it) }, "Mot de passe", Modifier.fillMaxWidth())
+                PasswordField(s.password, { s = s.copy(password = it) }, tr("Mot de passe"), Modifier.fillMaxWidth())
                 Text(
-                    "Si la 2FA (TOTP) est activée, le code te sera demandé à la connexion. Les alertes en arrière-plan ne marchent qu'avec un token.",
+                    tr("Si la 2FA (TOTP) est activée, le code te sera demandé à la connexion. Les alertes en arrière-plan ne marchent qu'avec un token."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Alertes", style = MaterialTheme.typography.titleSmall)
-                    Text("Nœud hors ligne, tâche ou sauvegarde en échec (toutes les 15 min)", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("Alertes"), style = MaterialTheme.typography.titleSmall)
+                    Text(tr("Nœud hors ligne, tâche ou sauvegarde en échec (toutes les 15 min)"), style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(s.alertsEnabled, { s = s.copy(alertsEnabled = it) })
             }
 
             s.pinnedSha256?.let {
-                Text("Certificat épinglé : ${it.take(23)}…", style = MaterialTheme.typography.bodySmall)
+                Text(tr("Certificat épinglé : %s…", it.take(23)), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { s = s.copy(pinnedSha256 = null); store.get(s.id)?.let { e -> store.upsert(e.copy(pinnedSha256 = null)) } }) {
-                    Text("Oublier le certificat")
+                    Text(tr("Oublier le certificat"))
                 }
             }
 
             OutlinedButton(onClick = { store.get(s.id) ?: store.upsert(s); test() }, enabled = s.host.isNotBlank() && !testing) {
-                Text(if (testing) "Test en cours…" else "Tester la connexion")
+                Text(if (testing) tr("Test en cours…") else tr("Tester la connexion"))
             }
             testResult?.let { Text(it, color = Green) }
             testError?.let { ErrorPanel(it, s) { test() } }
 
             if (existing != null) {
                 Spacer(Modifier.height(16.dp))
-                TextButton(onClick = { confirmDelete = true }) { Text("Supprimer ce serveur", color = Red) }
+                TextButton(onClick = { confirmDelete = true }) { Text(tr("Supprimer ce serveur"), color = Red) }
             }
         }
     }
 
     if (confirmDelete) {
         ConfirmDialog(
-            "Supprimer ${s.label} ?", "Les identifiants enregistrés seront effacés du téléphone.",
-            confirm = "Supprimer", danger = true,
+            tr("Supprimer %s ?", s.label), tr("Les identifiants enregistrés seront effacés du téléphone."),
+            confirm = tr("Supprimer"), danger = true,
             onConfirm = { store.delete(s.id); PveClient.forget(s.id); onBack() },
             onDismiss = { confirmDelete = false },
         )
@@ -298,14 +326,14 @@ fun AboutDialog(onDismiss: () -> Unit) {
         title = { Text("PVE Mobile $version") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Client Android open source pour Proxmox VE, par ShellFox. Appli non officielle, sans lien avec Proxmox Server Solutions GmbH.")
-                Text("Aucune donnée n'est envoyée au développeur : l'appli ne parle qu'à vos serveurs.", style = MaterialTheme.typography.bodySmall)
+                Text(tr("Client Android open source pour Proxmox VE, par ShellFox. Appli non officielle, sans lien avec Proxmox Server Solutions GmbH."))
+                Text(tr("Aucune donnée n'est envoyée au développeur : l'appli ne parle qu'à vos serveurs."), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { uri.openUri("https://shellfox.fr/confidentialite-pve-mobile/") }) { Text("Politique de confidentialité") }
-                TextButton(onClick = { uri.openUri("https://github.com/ShellFox-World/pve-mobile") }) { Text("Code source (GPL-3.0)") }
+                TextButton(onClick = { uri.openUri("https://shellfox.fr/confidentialite-pve-mobile/") }) { Text(tr("Politique de confidentialité")) }
+                TextButton(onClick = { uri.openUri("https://github.com/ShellFox-World/pve-mobile") }) { Text(tr("Code source (GPL-3.0)")) }
                 TextButton(onClick = { uri.openUri("https://shellfox.fr") }) { Text("shellfox.fr") }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Fermer")) } },
     )
 }

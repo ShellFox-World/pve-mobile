@@ -16,6 +16,11 @@ class AppPrefs private constructor(private val sp: SharedPreferences) {
     val theme: StateFlow<Theme> = _theme
     fun setTheme(t: Theme) { sp.edit().putString("theme", t.name).apply(); _theme.value = t }
 
+    /** Langue : "auto" (celle du téléphone), "fr" ou "en". */
+    private val _language = MutableStateFlow(sp.getString("language", "auto")!!)
+    val language: StateFlow<String> = _language
+    fun setLanguage(l: String) { sp.edit().putString("language", l).apply(); fr.shellfox.pvemobile.I18n.apply(l); _language.value = l }
+
     private val _lock = MutableStateFlow(sp.getBoolean("lock", false))
     val lock: StateFlow<Boolean> = _lock
     fun setLock(v: Boolean) { sp.edit().putBoolean("lock", v).apply(); _lock.value = v }
@@ -33,7 +38,9 @@ class AppPrefs private constructor(private val sp: SharedPreferences) {
     companion object {
         @Volatile private var inst: AppPrefs? = null
         fun get(ctx: Context) = inst ?: synchronized(this) {
-            inst ?: AppPrefs(ctx.applicationContext.getSharedPreferences("app", Context.MODE_PRIVATE)).also { inst = it }
+            inst ?: AppPrefs(ctx.applicationContext.getSharedPreferences("app", Context.MODE_PRIVATE)).also {
+                inst = it; fr.shellfox.pvemobile.I18n.apply(it.language.value)
+            }
         }
     }
 }

@@ -1,5 +1,7 @@
 package fr.shellfox.pvemobile.ui
 
+import fr.shellfox.pvemobile.tr
+import fr.shellfox.pvemobile.I18n
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,15 +37,15 @@ private val frames = listOf("hour" to "1 h", "day" to "24 h", "week" to "7 j", "
 fun HistorySection(client: PveClient, path: String, isNode: Boolean) {
     var frame by rememberSaveable(path) { androidx.compose.runtime.mutableStateOf("hour") }
     val state = rememberLoader(client, path, frame) { client.rrd(path, frame) }
-    SectionCard("Historique") {
+    SectionCard(tr("Historique")) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             frames.forEach { (k, l) -> FilterChip(selected = frame == k, onClick = { frame = k }, label = { Text(l) }) }
         }
         val pts = state.data?.filter { it["time"] != null }
         when {
-            pts == null && state.error != null -> Text("Historique indisponible : ${state.error?.message?.take(80)}", style = MaterialTheme.typography.bodySmall)
+            pts == null && state.error != null -> Text(tr("Historique indisponible : %s", state.error?.message?.take(80)), style = MaterialTheme.typography.bodySmall)
             pts == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            pts.isEmpty() -> Text("Pas encore de données.", style = MaterialTheme.typography.bodySmall)
+            pts.isEmpty() -> Text(tr("Pas encore de données."), style = MaterialTheme.typography.bodySmall)
             else -> {
                 val primary = MaterialTheme.colorScheme.primary
                 val cpu = pts.map { it.dbl("cpu") }
@@ -53,7 +55,7 @@ fun HistorySection(client: PveClient, path: String, isNode: Boolean) {
                 Chart("RAM", listOf(mem to MaterialTheme.colorScheme.tertiary), max = 1.0, fmt = { pct(it) })
                 val inn = pts.map { it.dbl("netin") }; val out = pts.map { it.dbl("netout") }
                 Chart(
-                    "Réseau ↓ entrant / ↑ sortant", listOf(inn to Green, out to Orange),
+                    tr("Réseau ↓ entrant / ↑ sortant"), listOf(inn to Green, out to Orange),
                     max = (inn + out).maxOrNull()?.coerceAtLeast(1.0) ?: 1.0, fmt = { bytes(it.toLong()) + "/s" },
                 )
             }
@@ -68,7 +70,7 @@ private fun Chart(title: String, series: List<Pair<List<Double>, Color>>, max: D
     Row(Modifier.fillMaxWidth()) {
         Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
         Text(
-            series.joinToString("  ") { fmt(it.first.lastOrNull() ?: 0.0) } + "  · max " + fmt(series.maxOf { s -> s.first.maxOrNull() ?: 0.0 }),
+            series.joinToString("  ") { fmt(it.first.lastOrNull() ?: 0.0) } + tr("  · " + tr("max") + " ") + fmt(series.maxOf { s -> s.first.maxOrNull() ?: 0.0 }),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
