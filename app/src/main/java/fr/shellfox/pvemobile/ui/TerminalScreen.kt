@@ -26,6 +26,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -203,6 +210,22 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                     }
                 },
             )
+            // Champ de commande natif : fiable avec tous les claviers Android (Gboard, SwiftKey…)
+            var cmd by remember { mutableStateOf("") }
+            fun sendCmd() { send(cmd + "\r"); cmd = "" }
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = cmd,
+                    onValueChange = { cmd = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("Commande, puis Entrée") },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Send, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onSend = { sendCmd() }),
+                )
+                IconButton(onClick = { sendCmd() }) { Icon(Icons.AutoMirrored.Filled.Send, "Envoyer") }
+            }
             // Touches absentes du clavier Android
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
@@ -210,7 +233,7 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
             ) {
                 FilterChip(selected = ctrl, onClick = { ctrl = !ctrl }, label = { Text("Ctrl") })
                 listOf(
-                    "Échap" to "\u001b", "Tab" to "\t", "^C" to "\u0003", "^D" to "\u0004",
+                    "⏎ Entrée" to "\r", "Échap" to "\u001b", "Tab" to "\t", "^C" to "\u0003", "^D" to "\u0004",
                     "↑" to "\u001b[A", "↓" to "\u001b[B", "←" to "\u001b[D", "→" to "\u001b[C",
                     "|" to "|", "/" to "/", "-" to "-", "~" to "~",
                 ).forEach { (label, seq) ->
