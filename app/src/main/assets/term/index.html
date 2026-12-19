@@ -25,11 +25,24 @@
   window.termWrite = (b64) => term.write(dec(b64));
   window.termText = (s) => term.write(s);
   window.termFocus = () => term.focus();
-  window.termFit = () => { try { fit.fit(); } catch (e) {} };
+  // Taille robuste : la zone peut faire 0 px au premier affichage (mise en page Android pas encore faite).
+  window.termFit = () => {
+    try {
+      const d = fit.proposeDimensions();
+      if (d && d.rows >= 3 && d.cols >= 10 && (d.rows !== term.rows || d.cols !== term.cols)) term.resize(d.cols, d.rows);
+    } catch (e) {}
+  };
+  new ResizeObserver(() => window.termFit()).observe(document.getElementById('t'));
   term.onData(d => Android.input(d));
   term.onResize(s => Android.resize(s.cols, s.rows));
   window.addEventListener('resize', () => setTimeout(window.termFit, 50));
   document.body.addEventListener('click', () => term.focus());
-  requestAnimationFrame(() => { window.termFit(); Android.ready(term.cols, term.rows); });
+  // Attendre que la zone ait une vraie hauteur avant de se connecter (24 lignes par défaut sinon)
+  let tries = 0;
+  (function waitSize() {
+    window.termFit();
+    if (document.getElementById('t').clientHeight > 40 || ++tries > 40) Android.ready(term.cols, term.rows);
+    else setTimeout(waitSize, 50);
+  })();
 </script>
 </body></html>

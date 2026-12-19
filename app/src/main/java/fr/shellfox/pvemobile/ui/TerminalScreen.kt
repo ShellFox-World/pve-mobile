@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -84,6 +85,9 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
     fun writeText(s: String) { writeBytes(s.toByteArray()) }
 
     val live = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var sent by remember { mutableIntStateOf(0) }
+    var received by remember { mutableIntStateOf(0) }
+    var sendFailed by remember { mutableStateOf(false) }
     val demoLine = remember { StringBuilder() }
     val target = if (kind == "lxc") "ct$vmid" else node
 
@@ -102,9 +106,10 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
             }
             return
         }
-        val ws = socket ?: return
-        if (!live.get()) return
-        ws.send("0:${data.toByteArray(Charsets.UTF_8).size}:$data")
+        val ws = socket
+        if (ws == null || !live.get()) { sendFailed = true; return }
+        val bytes = data.toByteArray(Charsets.UTF_8).size
+        if (ws.send("0:$bytes:$data")) sent += bytes else sendFailed = true
     }
 
     fun connect() {
@@ -139,6 +144,7 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                             }
                             return
                         }
+                        received += b.size
                         writeBytes(b)
                     }
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -165,7 +171,15 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Column { Text(title); Text(status, style = MaterialTheme.typography.labelSmall) } },
+                title = {
+                    Column {
+                        Text(title)
+                        Text(
+                            status + (if (!server.demo && status == "Connecté") " · ↑$sent o ↓$received o" else "") + (if (sendFailed) " · envoi impossible" else ""),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
                     IconButton(onClick = {
@@ -183,7 +197,8 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             error?.let { Text(it, color = Red, modifier = Modifier.padding(12.dp)) }
             AndroidView(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+                    .onSizeChanged { if (it.height > 0) js("termFit()") },
                 factory = { ctx ->
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
