@@ -36,7 +36,8 @@
   term.onData(d => Android.input(d));
   term.onResize(s => Android.resize(s.cols, s.rows));
   window.addEventListener('resize', () => setTimeout(window.termFit, 50));
-  document.body.addEventListener('click', () => term.focus());
+  // Toucher le terminal ouvre le champ de commande de l'appli (saisie fiable avec tous les claviers)
+  document.body.addEventListener('click', () => { if (window.Android && Android.tap) Android.tap(); });
   // Attendre que la zone ait une vraie hauteur avant de se connecter (24 lignes par défaut sinon)
   let tries = 0;
   (function waitSize() {

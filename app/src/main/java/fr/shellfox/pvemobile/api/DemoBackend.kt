@@ -112,6 +112,7 @@ object DemoBackend {
             path == "/cluster/tasks" -> JsonArray(tasks.take(50).map(::taskJson))
             p.size == 3 && p[0] == "nodes" && p[2] == "status" ->
                 if (method == "GET") nodeStatus(p[1]) else JsonPrimitive(addTask(p[1], params["command"] ?: "reboot", ""))
+            p.lastOrNull() == "rrddata" -> rrd(p, params["timeframe"] ?: "hour")
             p.size == 3 && p[0] == "nodes" && p[2] == "tasks" ->
                 JsonArray(tasks.filter { it.node == p[1] && (params["vmid"] == null || it.id == params["vmid"]) }.map(::taskJson))
             p.size == 5 && p[2] == "tasks" && p[4] == "status" -> taskStatus(p[3])
@@ -296,6 +297,34 @@ object DemoBackend {
         val vmid = params["vmid"]?.toIntOrNull() ?: return JsonNull
         backups.add(0, Backup(vmid, params["storage"] ?: "pbs-backup", now(), 1500L * 1024 * 1024, params["notes-template"] ?: "Sauvegarde manuelle"))
         return JsonPrimitive(addTask(node, "vzdump", "$vmid"))
+    }
+
+    private fun rrd(p: List<String>, timeframe: String): JsonArray {
+        val step = when (timeframe) { "day" -> 1200L; "week" -> 8400L; "month" -> 36000L; else -> 60L }
+        val isNode = p.size == 3
+        val seed = p.getOrNull(3)?.toIntOrNull() ?: p[1].length
+        val g = if (isNode) null else guests.firstOrNull { it.vmid == seed }
+        val n = nodes.firstOrNull { it.name == p[1] }
+        val end = now() / step * step
+        return buildJsonArray {
+            for (i in 70 downTo 0) {
+                val t = end - i * step
+                val x = t / step.toDouble()
+                val running = g == null || g.status == "running"
+                val cpu = if (running) (0.12 + 0.08 * sin(x / 6 + seed) + 0.05 * sin(x / 1.7 + seed * 3)).coerceIn(0.01, 0.95) else 0.0
+                add(buildJsonObject {
+                    put("time", t); put("cpu", cpu)
+                    if (isNode && n != null) {
+                        put("memtotal", n.mem); put("memused", (n.mem * (0.4 + 0.05 * sin(x / 9))).toLong())
+                        put("loadavg", 0.4 + 0.3 * sin(x / 5))
+                    } else if (g != null) {
+                        put("maxmem", g.mem); put("mem", if (running) (g.mem * (0.45 + 0.08 * sin(x / 7 + seed))).toLong() else 0L)
+                    }
+                    put("netin", if (running) 40_000 + 30_000 * (1 + sin(x / 3 + seed)) else 0.0)
+                    put("netout", if (running) 12_000 + 9_000 * (1 + sin(x / 4 + seed)) else 0.0)
+                })
+            }
+        }
     }
 
     // ------------------------------------------------------------------ terminal simulé

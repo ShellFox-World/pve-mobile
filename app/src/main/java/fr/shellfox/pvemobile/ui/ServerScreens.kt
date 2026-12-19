@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,7 +65,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit) {
+fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit, onSettings: () -> Unit) {
     var showAbout by remember { mutableStateOf(false) }
     if (showAbout) AboutDialog(onDismiss = { showAbout = false })
     val store = ServerStore.get(LocalContext.current)
@@ -74,7 +75,10 @@ fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Serveurs Proxmox") },
-                actions = { IconButton(onClick = { showAbout = true }) { Icon(Icons.Outlined.Info, "À propos") } },
+                actions = {
+                    IconButton(onClick = { showAbout = true }) { Icon(Icons.Outlined.Info, "À propos") }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Réglages") }
+                },
             )
         },
         floatingActionButton = {

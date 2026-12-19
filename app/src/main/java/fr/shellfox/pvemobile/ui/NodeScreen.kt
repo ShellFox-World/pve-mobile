@@ -108,6 +108,7 @@ fun NodeScreen(
                                     ?: st.str("kversion")?.let { KeyValue("Noyau", it.take(60)) }
                             }
                         }
+                        item { HistorySection(client, "/nodes/$node", isNode = true) }
                         item {
                             SectionCard("Actions du nœud") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

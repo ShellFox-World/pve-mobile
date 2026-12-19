@@ -48,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,7 +120,7 @@ fun DashboardScreen(
                 data == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 else -> when (tab) {
                     0 -> NodesTab(data.resources, onNode)
-                    1 -> GuestsTab(data.resources, onGuest)
+                    1 -> GuestsTab(serverId, data.resources, onGuest)
                     2 -> StorageTab(data.resources)
                     else -> TasksList(data.tasks, onTask)
                 }
@@ -163,12 +164,16 @@ private fun NodesTab(res: List<Resource>, onNode: (String) -> Unit) {
 fun frac(a: Long, b: Long) = if (b <= 0) 0f else a.toFloat() / b
 
 @Composable
-private fun GuestsTab(res: List<Resource>, onGuest: (Resource) -> Unit) {
+private fun GuestsTab(serverId: String, res: List<Resource>, onGuest: (Resource) -> Unit) {
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
-    val all = res.filter { it.type == "qemu" || it.type == "lxc" }.sortedBy { it.vmid }
+    val prefs = fr.shellfox.pvemobile.data.AppPrefs.get(androidx.compose.ui.platform.LocalContext.current)
+    val favs by prefs.favorites.collectAsState()
+    fun isFav(g: Resource) = prefs.favKey(serverId, g.vmid) in favs
+    // favoris en tête de liste
+    val all = res.filter { it.type == "qemu" || it.type == "lxc" }.sortedWith(compareBy({ !isFav(it) }, { it.vmid }))
     val shown = all.filter {
-        when (filter) { 1 -> it.isRunning; 2 -> !it.isRunning && !it.template; 3 -> it.template; else -> true }
+        when (filter) { 1 -> it.isRunning; 2 -> !it.isRunning && !it.template; 3 -> it.template; 4 -> isFav(it); else -> true }
     }.filter {
         query.isBlank() || it.name.contains(query, true) || it.vmid.toString().contains(query) || it.tags.contains(query, true)
     }
@@ -178,19 +183,20 @@ private fun GuestsTab(res: List<Resource>, onGuest: (Resource) -> Unit) {
             leadingIcon = { Icon(Icons.Default.Search, null) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         )
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Tous ${all.size}", "Actifs", "Arrêtés", "Modèles").forEachIndexed { i, l ->
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Tous ${all.size}", "Actifs", "Arrêtés", "Modèles", "★ Favoris").forEachIndexed { i, l ->
+                if (i == 4 && all.none { isFav(it) }) return@forEachIndexed
                 FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) })
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
-            items(shown, key = { it.id }) { g -> GuestRow(g) { onGuest(g) } }
+            items(shown, key = { it.id }) { g -> GuestRow(g, favorite = isFav(g)) { onGuest(g) } }
         }
     }
 }
 
 @Composable
-fun GuestRow(g: Resource, onClick: () -> Unit) {
+fun GuestRow(g: Resource, favorite: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -201,7 +207,7 @@ fun GuestRow(g: Resource, onClick: () -> Unit) {
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("${g.vmid} · ${g.name}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text((if (favorite) "★ " else "") + "${g.vmid} · ${g.name}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = buildString {
                 append(g.guestType.label); append(" · "); append(g.node)
                 if (g.isRunning) { append(" · CPU "); append(pct(g.cpu)); append(" · "); append(bytes(g.mem)) }

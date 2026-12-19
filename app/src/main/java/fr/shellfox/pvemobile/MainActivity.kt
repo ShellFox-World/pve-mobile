@@ -4,7 +4,10 @@ import android.Manifest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import fr.shellfox.pvemobile.ui.PveTheme
+import fr.shellfox.pvemobile.ui.LockGate
+import fr.shellfox.pvemobile.ui.SettingsScreen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,28 +35,17 @@ import fr.shellfox.pvemobile.ui.ServerEditScreen
 import fr.shellfox.pvemobile.ui.ServerListScreen
 import fr.shellfox.pvemobile.ui.TaskLogScreen
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        setContent { PveTheme { AppNav() } }
+        setContent { PveTheme { LockGate { AppNav() } } }
     }
 }
 
-@Composable
-fun PveTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val ctx = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme(primary = Color(0xFFE57000))
-        else -> lightColorScheme(primary = Color(0xFFE57000))
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
-}
 
 private fun enc(s: String) = Uri.encode(s)
 
@@ -67,8 +59,10 @@ fun AppNav() {
             ServerListScreen(
                 onOpen = { nav.navigate("server/$it") },
                 onEdit = { id -> nav.navigate(if (id == null) "edit" else "edit?id=$id") },
+                onSettings = { nav.navigate("settings") },
             )
         }
+        composable("settings") { SettingsScreen(onBack = back) }
         composable("edit?id={id}", arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) {
             ServerEditScreen(it.arguments?.getString("id"), onBack = back)
         }

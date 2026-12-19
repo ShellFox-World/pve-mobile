@@ -221,6 +221,10 @@ class PveClient(private val server: ServerConfig) {
             },
         ) as? JsonPrimitive)?.content ?: ""
 
+    /** Historique (RRD). path : "/nodes/{n}" ou "/nodes/{n}/{qemu|lxc}/{vmid}" ; timeframe : hour | day | week | month */
+    suspend fun rrd(path: String, timeframe: String): List<JsonObject> =
+        get("$path/rrddata", mapOf("timeframe" to timeframe, "cf" to "AVERAGE")).objects()
+
     suspend fun clusterTasks(): List<PveTask> =
         get("/cluster/tasks").objects().map(PveTask::from).sortedByDescending { it.starttime }
 

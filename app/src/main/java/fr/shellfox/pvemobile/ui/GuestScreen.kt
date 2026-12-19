@@ -50,6 +50,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -120,7 +123,16 @@ fun GuestScreen(
             TopAppBar(
                 title = { Text("$vmid · $name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
-                actions = { IconButton(onClick = onConsole) { Icon(Icons.Default.Terminal, "Console") } },
+                actions = {
+                    val prefs = fr.shellfox.pvemobile.data.AppPrefs.get(androidx.compose.ui.platform.LocalContext.current)
+                    val favs by prefs.favorites.collectAsState()
+                    val fav = prefs.favKey(serverId, vmid) in favs
+                    IconButton(onClick = { prefs.toggleFavorite(serverId, vmid) }) {
+                        Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) "Retirer des favoris" else "Ajouter aux favoris",
+                            tint = if (fav) FoxOrange else androidx.compose.material3.LocalContentColor.current)
+                    }
+                    IconButton(onClick = onConsole) { Icon(Icons.Default.Terminal, "Console") }
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -189,6 +201,8 @@ fun GuestScreen(
                             }
                         }
                     }
+
+                    item { HistorySection(client, "/nodes/$node/${type.api}/$vmid", isNode = false) }
 
                     item { SectionCard("Snapshots (${data.snapshots.size})") { if (data.snapshots.isEmpty()) Text("Aucun snapshot", style = MaterialTheme.typography.bodySmall) } }
                     items(data.snapshots, key = { "s-" + it.name }) { s ->

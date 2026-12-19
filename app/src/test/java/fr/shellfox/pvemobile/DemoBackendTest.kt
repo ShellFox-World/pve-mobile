@@ -39,6 +39,8 @@ class DemoBackendTest {
         assertTrue(c.nodeTasks("pve-beta").isNotEmpty())
         assertTrue(c.storages("pve-alpha").size >= 3)
         assertNotNull(c.guestConfig("pve-alpha", GuestType.QEMU, 101).str("description"))
+        assertTrue(c.rrd("/nodes/pve-alpha", "day").size > 50)
+        assertTrue(c.rrd("/nodes/pve-alpha/lxc/201", "hour").first().containsKey("maxmem"))
         assertTrue(DemoBackend.shellRun("qm list", "pve-alpha").contains("opnsense"))
     }
 }

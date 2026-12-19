@@ -45,6 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -85,6 +88,8 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
     fun writeText(s: String) { writeBytes(s.toByteArray()) }
 
     val live = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val cmdFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     var sent by remember { mutableIntStateOf(0) }
     var received by remember { mutableIntStateOf(0) }
     var sendFailed by remember { mutableStateOf(false) }
@@ -175,20 +180,14 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                     Column {
                         Text(title)
                         Text(
-                            status + (if (!server.demo && status == "Connecté") " · ↑$sent o ↓$received o" else "") + (if (sendFailed) " · envoi impossible" else ""),
+                            status + (if (sendFailed) " · envoi impossible" else ""),
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
-                    IconButton(onClick = {
-                        js("termFocus()")
-                        webView?.let { v ->
-                            v.requestFocus()
-                            (context.getSystemService(InputMethodManager::class.java)).showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
-                        }
-                    }) { Icon(Icons.Default.Keyboard, "Clavier") }
+                    IconButton(onClick = { runCatching { cmdFocus.requestFocus() }; keyboard?.show() }) { Icon(Icons.Default.Keyboard, "Clavier") }
                     IconButton(onClick = { js("term.reset()"); generation++; connect() }) { Icon(Icons.Default.Refresh, "Reconnecter") }
                 },
             )
@@ -203,10 +202,12 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.allowFileAccess = false
+                        settings.textZoom = 100 // la taille de police système fausserait la largeur du terminal
                         setBackgroundColor(android.graphics.Color.rgb(13, 15, 20))
                         isFocusable = true
                         isFocusableInTouchMode = true
                         addJavascriptInterface(object {
+                            @JavascriptInterface fun tap() { post { runCatching { cmdFocus.requestFocus() }; keyboard?.show() } }
                             @JavascriptInterface fun ready(cols: Int, rows: Int) { size = cols to rows; post { connect() } }
                             @JavascriptInterface fun input(data: String) {
                                 val d = if (ctrl && data.length == 1 && data[0].isLetter()) {
@@ -232,7 +233,7 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                 OutlinedTextField(
                     value = cmd,
                     onValueChange = { cmd = it },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(cmdFocus),
                     singleLine = true,
                     placeholder = { Text("Commande, puis Entrée") },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),

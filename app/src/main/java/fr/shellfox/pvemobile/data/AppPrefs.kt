@@ -1,0 +1,39 @@
+package fr.shellfox.pvemobile.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Réglages de l'appli (pas de secret ici : thème, verrouillage, favoris). */
+class AppPrefs private constructor(private val sp: SharedPreferences) {
+
+    enum class Theme(val label: String) {
+        SHELLFOX_DARK("ShellFox sombre"), SHELLFOX_LIGHT("ShellFox clair"), SYSTEM("ShellFox, selon le système"), DYNAMIC("Couleurs du téléphone (Material You)")
+    }
+
+    private val _theme = MutableStateFlow(runCatching { Theme.valueOf(sp.getString("theme", null) ?: "") }.getOrDefault(Theme.SHELLFOX_DARK))
+    val theme: StateFlow<Theme> = _theme
+    fun setTheme(t: Theme) { sp.edit().putString("theme", t.name).apply(); _theme.value = t }
+
+    private val _lock = MutableStateFlow(sp.getBoolean("lock", false))
+    val lock: StateFlow<Boolean> = _lock
+    fun setLock(v: Boolean) { sp.edit().putBoolean("lock", v).apply(); _lock.value = v }
+
+    private val _favorites = MutableStateFlow(sp.getStringSet("favorites", emptySet())!!.toSet())
+    val favorites: StateFlow<Set<String>> = _favorites
+    fun favKey(serverId: String, vmid: Int) = "$serverId:$vmid"
+    fun isFavorite(serverId: String, vmid: Int) = favKey(serverId, vmid) in _favorites.value
+    fun toggleFavorite(serverId: String, vmid: Int) {
+        val k = favKey(serverId, vmid)
+        val next = _favorites.value.toMutableSet().apply { if (!add(k)) remove(k) }
+        sp.edit().putStringSet("favorites", next).apply(); _favorites.value = next
+    }
+
+    companion object {
+        @Volatile private var inst: AppPrefs? = null
+        fun get(ctx: Context) = inst ?: synchronized(this) {
+            inst ?: AppPrefs(ctx.applicationContext.getSharedPreferences("app", Context.MODE_PRIVATE)).also { inst = it }
+        }
+    }
+}
