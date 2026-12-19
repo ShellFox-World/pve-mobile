@@ -221,8 +221,24 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
 
 
 /** Taille de l'écran VNC et message d'état de noVNC, pour le diagnostic. */
-private const val DIAG_JS = """(function(){var c=document.querySelector('canvas');var st=document.getElementById('noVNC_status');
-var r=c?('écran '+c.width+'x'+c.height+(c.offsetWidth?'':' (masqué)')):'pas d\'écran';
+private const val DIAG_JS = """(function(){
+var c=document.querySelector('canvas');var st=document.getElementById('noVNC_status');
+if(!c)return 'pas d\'écran';
+var r='écran '+c.width+'x'+c.height;
+if(!c.offsetWidth&&c.width){
+  // L'écran VNC existe mais un parent l'escamote (taille nulle ou display:none) : on le rétablit.
+  var why=[];
+  for(var e=c;e&&e!==document.documentElement;e=e.parentElement){
+    var cs=getComputedStyle(e);
+    if(cs.display==='none'){why.push((e.id||e.tagName)+':none');e.style.setProperty('display','block','important');}
+    if(cs.visibility==='hidden'){why.push((e.id||e.tagName)+':hidden');e.style.setProperty('visibility','visible','important');}
+    if(e!==c&&e.offsetHeight===0){why.push((e.id||e.tagName)+':h0');e.style.setProperty('height','100%','important');}
+  }
+  document.documentElement.style.height='100%';document.body.style.height='100%';
+  if(!c.style.width||c.style.width==='0px'){c.style.width='100%';c.style.height='auto';}
+  window.dispatchEvent(new Event('resize'));
+  r+=' (masqué → '+(why.join(',')||'?')+')';
+}
 if(st&&st.textContent)r+=' · '+st.textContent.trim().slice(0,80);return r;})()"""
 
 private const val NO_WEBGL_JS = """(function(){var g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,o){if(/webgl/i.test(String(t)))return null;return g.apply(this,arguments);};})();"""
