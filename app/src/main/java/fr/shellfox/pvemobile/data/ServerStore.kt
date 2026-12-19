@@ -31,7 +31,10 @@ data class ServerConfig(
     val alertsEnabled: Boolean = true,
     /** Faux cluster en mémoire (mode démo) : aucune connexion réseau. */
     val demo: Boolean = false,
+    /** "pve" (Proxmox VE) ou "pbs" (Proxmox Backup Server). */
+    val kind: String = "pve",
 ) {
+    val isPbs: Boolean get() = kind == "pbs"
     val baseUrl: String get() = "https://${host.trim()}:$port"
     val label: String get() = name.ifBlank { host }
 

@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.unit.dp
 import fr.shellfox.pvemobile.api.PveClient
 import fr.shellfox.pvemobile.api.PveTask
@@ -47,7 +49,7 @@ import fr.shellfox.pvemobile.api.str
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun NodeScreen(
     serverId: String,
@@ -57,6 +59,7 @@ fun NodeScreen(
     onTask: (PveTask) -> Unit,
     onShell: () -> Unit,
     onUpgrade: () -> Unit,
+    onAppStore: () -> Unit = {},
 ) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
@@ -65,6 +68,7 @@ fun NodeScreen(
     var confirm by remember { mutableStateOf<String?>(null) }
     var updates by remember { mutableStateOf<List<kotlinx.serialization.json.JsonObject>?>(null) }
     var showAllUpdates by remember { mutableStateOf(false) }
+    var createCt by remember { mutableStateOf(false) }
 
     val state = rememberLoader(server, node) {
         coroutineScope {
@@ -121,8 +125,10 @@ fun NodeScreen(
                         item { HistorySection(client, "/nodes/$node", isNode = true) }
                         item {
                             SectionCard(tr("Actions du nœud")) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     AssistChip(onClick = onShell, label = { Text("Shell") }, leadingIcon = { Icon(Icons.Default.Terminal, null) })
+                                    AssistChip(onClick = onAppStore, label = { Text("App Store") }, leadingIcon = { Icon(Icons.Default.Storefront, null) })
+                                    AssistChip(onClick = { createCt = true }, label = { Text(tr("Nouveau CT")) }, leadingIcon = { Icon(Icons.Default.Add, null) })
                                     AssistChip(onClick = { confirm = "reboot" }, label = { Text(tr("Redémarrer")) }, leadingIcon = { Icon(Icons.Default.RestartAlt, null) })
                                     AssistChip(onClick = { confirm = "shutdown" }, label = { Text(tr("Éteindre")) }, leadingIcon = { Icon(Icons.Default.PowerSettingsNew, null, tint = Red) })
                                 }
@@ -154,6 +160,13 @@ fun NodeScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (createCt) {
+        CreateCtDialog(client, node, onDismiss = { createCt = false }) { job ->
+            createCt = false
+            scope.runAction(snackbar, tr("Création du conteneur lancée"), onDone = { state.refresh() }) { job() }
         }
     }
 

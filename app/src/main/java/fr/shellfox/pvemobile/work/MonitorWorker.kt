@@ -40,7 +40,7 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 
         for (server in store.servers.value) {
             // Sans token, il faudrait un code 2FA ou un mot de passe en clair à chaque passage.
-            if (server.demo || !server.alertsEnabled || server.authMode != AuthMode.TOKEN) continue
+            if (server.demo || server.isPbs || !server.alertsEnabled || server.authMode != AuthMode.TOKEN) continue
             val client = PveClient(server)
             val keyLast = "last_${server.id}"
             val since = prefs.getLong(keyLast, now - 15 * 60)

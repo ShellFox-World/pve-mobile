@@ -69,13 +69,16 @@ import okio.ByteString
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBack: () -> Unit) {
+fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBack: () -> Unit, cmdOpts: String? = null, label: String? = null) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val path = if (kind == "lxc") "/nodes/$node/lxc/$vmid" else "/nodes/$node"
-    val title = when (kind) { "lxc" -> tr("Console %s", vmid); "upgrade" -> tr("Mise à jour de %s", node); else -> tr("Shell %s", node) }
+    val title = when (kind) {
+        "lxc" -> tr("Console %s", vmid); "upgrade" -> tr("Mise à jour de %s", node)
+        "appstore" -> tr("Installation : %s", label ?: ""); else -> tr("Shell %s", node)
+    }
 
     var status by remember { mutableStateOf(tr("Connexion…")) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -125,6 +128,7 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
             writeText(
                 fr.shellfox.pvemobile.api.DemoBackend.shellBanner(target) +
                     (if (kind == "upgrade") fr.shellfox.pvemobile.api.DemoBackend.shellRun("apt-full-upgrade", target) else "") +
+                    (if (kind == "appstore") fr.shellfox.pvemobile.api.DemoBackend.fakeInstall(label ?: "") else "") +
                     fr.shellfox.pvemobile.api.DemoBackend.shellPrompt(target),
             )
             js("termFocus()")
@@ -134,7 +138,11 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
         socket?.close(1000, null)
         scope.launch {
             try {
-                val t = client.termProxy(path, if (kind == "upgrade") "upgrade" else null)
+                val t = when (kind) {
+                    "upgrade" -> client.termProxy(path, "upgrade")
+                    "appstore" -> client.termProxy(path, "appstore", cmdOpts)
+                    else -> client.termProxy(path)
+                }
                 socket = client.openTerminal(path, t, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         webSocket.send("${t.user}:${t.ticket}\n")

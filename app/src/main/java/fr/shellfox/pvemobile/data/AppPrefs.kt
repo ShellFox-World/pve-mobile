@@ -21,6 +21,16 @@ class AppPrefs private constructor(private val sp: SharedPreferences) {
     val language: StateFlow<String> = _language
     fun setLanguage(l: String) { sp.edit().putString("language", l).apply(); fr.shellfox.pvemobile.I18n.apply(l); _language.value = l }
 
+    /** Sujet ntfy des alertes, un par serveur (aléatoire : c'est lui qui protège le canal sur ntfy.sh). */
+    fun ntfyTopic(serverId: String): String = sp.getString("ntfy_topic_$serverId", null) ?: run {
+        val chars = ('a'..'z') + ('0'..'9')
+        val rnd = java.security.SecureRandom()
+        ("pvemobile-" + (1..20).map { chars[rnd.nextInt(chars.size)] }.joinToString("")).also { setNtfyTopic(serverId, it) }
+    }
+    fun setNtfyTopic(serverId: String, t: String) { sp.edit().putString("ntfy_topic_$serverId", t).apply() }
+    fun ntfyServer(serverId: String): String = sp.getString("ntfy_server_$serverId", "https://ntfy.sh")!!
+    fun setNtfyServer(serverId: String, s: String) { sp.edit().putString("ntfy_server_$serverId", s).apply() }
+
     private val _lock = MutableStateFlow(sp.getBoolean("lock", false))
     val lock: StateFlow<Boolean> = _lock
     fun setLock(v: Boolean) { sp.edit().putBoolean("lock", v).apply(); _lock.value = v }

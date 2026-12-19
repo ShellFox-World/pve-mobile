@@ -19,6 +19,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoveUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -116,6 +118,8 @@ fun GuestScreen(
     var pending by remember { mutableStateOf<PendingAction?>(null) }
     var snapDialog by remember { mutableStateOf(false) }
     var backupDialog by remember { mutableStateOf(false) }
+    var cloneDialog by remember { mutableStateOf(false) }
+    var migrateDialog by remember { mutableStateOf(false) }
     var snapAction by remember { mutableStateOf<Pair<String, Snapshot>?>(null) }
 
     val name = state.data?.status?.str("name") ?: "$vmid"
@@ -200,6 +204,8 @@ fun GuestScreen(
                                 ActionChip("Console", Icons.Default.Terminal, null, onConsole)
                                 ActionChip("Snapshot", Icons.Default.CameraAlt, null) { snapDialog = true }
                                 ActionChip(tr("Sauvegarder"), Icons.Default.Backup, null) { backupDialog = true }
+                                ActionChip(tr("Cloner"), Icons.Default.ContentCopy, null) { cloneDialog = true }
+                                ActionChip(tr("Migrer"), Icons.Default.MoveUp, null) { migrateDialog = true }
                             }
                         }
                     }
@@ -286,6 +292,20 @@ fun GuestScreen(
         )
     }
 
+    if (cloneDialog) {
+        val isTemplate = state.data?.config?.str("template") == "1"
+        CloneDialog(client, node, type, vmid, name, isTemplate, onDismiss = { cloneDialog = false }) { job ->
+            cloneDialog = false
+            scope.runAction(snackbar, tr("Clonage lancé"), onDone = { state.refresh() }) { job() }
+        }
+    }
+    if (migrateDialog) {
+        val running = state.data?.status?.str("status") == "running"
+        MigrateDialog(client, node, type, vmid, name, running, onDismiss = { migrateDialog = false }) { job ->
+            migrateDialog = false
+            scope.runAction(snackbar, tr("Migration lancée — suis-la dans les tâches"), onDone = { state.refresh() }) { job() }
+        }
+    }
     if (backupDialog) {
         val storages = state.data?.storages.orEmpty()
         var storage by remember { mutableStateOf(storages.firstOrNull { it.type == "pbs" }?.storage ?: storages.firstOrNull()?.storage ?: "") }

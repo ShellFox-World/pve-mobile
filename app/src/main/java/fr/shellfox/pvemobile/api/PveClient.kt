@@ -108,10 +108,14 @@ class PveClient(private val server: ServerConfig) {
 
     private suspend fun authorize(b: Request.Builder, write: Boolean) {
         if (server.authMode == AuthMode.TOKEN) {
-            b.header("Authorization", "PVEAPIToken=${server.username}!${server.tokenId}=${server.tokenSecret}")
+            b.header(
+                "Authorization",
+                if (server.isPbs) "PBSAPIToken=${server.username}!${server.tokenId}:${server.tokenSecret}"
+                else "PVEAPIToken=${server.username}!${server.tokenId}=${server.tokenSecret}",
+            )
         } else {
             val s = session()
-            b.header("Cookie", "PVEAuthCookie=${URLEncoder.encode(s.ticket, "UTF-8")}")
+            b.header("Cookie", "${if (server.isPbs) "PBSAuthCookie" else "PVEAuthCookie"}=${URLEncoder.encode(s.ticket, "UTF-8")}")
             if (write) b.header("CSRFPreventionToken", s.csrf)
         }
     }
@@ -151,6 +155,12 @@ class PveClient(private val server: ServerConfig) {
         return execRaw(Request.Builder().url(url(path)).post(body).build(), write = true)
     }
 
+    suspend fun put(path: String, form: Map<String, String> = emptyMap()): JsonElement {
+        if (server.demo) return demo("PUT", path, form)
+        val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
+        return execRaw(Request.Builder().url(url(path)).put(body).build(), write = true)
+    }
+
     suspend fun delete(path: String, query: Map<String, String> = emptyMap()): JsonElement =
         if (server.demo) demo("DELETE", path, query) else execRaw(Request.Builder().url(url(path, query)).delete().build(), write = true)
 
@@ -161,7 +171,29 @@ class PveClient(private val server: ServerConfig) {
 
     // ---------- Raccourcis métier ----------
 
-    suspend fun version(): String = get("/version").asObj().let { "${it.str("version")} (${it.str("release")})" }
+    suspend fun version(): String = get("/version").asObj().let { "${if (server.isPbs) "PBS " else ""}${it.str("version")} (${it.str("release")})" }
+
+    // ---------- Proxmox Backup Server ----------
+
+    /** Utilisation des datastores (+ état du dernier GC). */
+    suspend fun pbsDatastores(): List<JsonObject> = get("/status/datastore-usage").objects()
+
+    suspend fun pbsGroups(store: String): List<JsonObject> = get("/admin/datastore/$store/groups").objects()
+
+    suspend fun pbsNodeStatus(): JsonObject = get("/nodes/localhost/status").asObj()
+
+    suspend fun pbsTasks(limit: Int = 50): List<PveTask> =
+        get("/nodes/localhost/tasks", mapOf("limit" to "$limit")).objects().map { o ->
+            PveTask(
+                upid = o.str("upid") ?: "", node = "localhost",
+                type = o.str("worker_type") ?: "", id = o.str("worker_id") ?: "",
+                user = o.str("user") ?: "", status = o.str("status"),
+                starttime = o.lng("starttime"), endtime = o.lng("endtime"),
+            )
+        }
+
+    suspend fun pbsGc(store: String): String = (post("/admin/datastore/$store/gc") as? JsonPrimitive)?.content ?: ""
+    suspend fun pbsVerify(store: String): String = (post("/admin/datastore/$store/verify") as? JsonPrimitive)?.content ?: ""
 
     suspend fun resources(type: String? = null): List<Resource> =
         get("/cluster/resources", type?.let { mapOf("type" to it) } ?: emptyMap()).objects().map(Resource::from)
@@ -227,6 +259,87 @@ class PveClient(private val server: ServerConfig) {
     suspend fun rrd(path: String, timeframe: String): List<JsonObject> =
         get("$path/rrddata", mapOf("timeframe" to timeframe, "cf" to "AVERAGE")).objects()
 
+    // ---------- Création, clonage, migration ----------
+
+    suspend fun nextId(): Int = (get("/cluster/nextid") as JsonPrimitive).content.toInt()
+
+    /** Clone une VM ou un conteneur (souvent un modèle). Renvoie l'UPID. */
+    suspend fun clone(node: String, type: GuestType, vmid: Int, newId: Int, name: String, full: Boolean, target: String?): String =
+        (post("/nodes/$node/${type.api}/$vmid/clone", buildMap {
+            put("newid", newId.toString())
+            if (name.isNotBlank()) put(if (type == GuestType.LXC) "hostname" else "name", name)
+            put("full", if (full) "1" else "0")
+            if (target != null && target != node) put("target", target)
+        }) as? JsonPrimitive)?.content ?: ""
+
+    /** Migre vers un autre nœud. online : à chaud (VM) / redémarrage auto (CT) si l'invité tourne. */
+    suspend fun migrate(node: String, type: GuestType, vmid: Int, target: String, running: Boolean): String =
+        (post("/nodes/$node/${type.api}/$vmid/migrate", buildMap {
+            put("target", target)
+            if (running) { if (type == GuestType.QEMU) put("online", "1") else put("restart", "1") }
+        }) as? JsonPrimitive)?.content ?: ""
+
+    /** Modèles de conteneurs (vztmpl) disponibles sur un nœud : volid → libellé. */
+    suspend fun ctTemplates(node: String): List<String> =
+        storages(node, "vztmpl").filter { it.active }.flatMap { st ->
+            runCatching { get("/nodes/$node/storage/${st.storage}/content", mapOf("content" to "vztmpl")).objects().mapNotNull { it.str("volid") } }
+                .getOrDefault(emptyList())
+        }.sorted()
+
+    suspend fun createLxc(node: String, params: Map<String, String>): String =
+        (post("/nodes/$node/lxc", params) as? JsonPrimitive)?.content ?: ""
+
+    /** Catalogue de l'addon App Store (fichier statique servi par pveproxy). null si l'addon n'est pas installé. */
+    suspend fun appStoreCatalog(): JsonObject? {
+        if (server.demo) return synchronized(DemoBackend) { DemoBackend.catalog() }
+        return withContext(Dispatchers.IO) {
+            val req = Request.Builder().url(server.baseUrl + "/pve2/js/pve-appstore-catalog.json").get().build()
+            http.newCall(req).execute().use { r ->
+                when {
+                    r.code == 404 -> null
+                    !r.isSuccessful -> throw PveApiException(r.code, "HTTP ${r.code}")
+                    else -> json.parseToJsonElement(r.body!!.string()) as? JsonObject
+                }
+            }
+        }
+    }
+
+    // ---------- Alertes instantanées (notifications Proxmox → ntfy) ----------
+
+    /** Cible webhook créée par l'appli, ou null. Demande PVE 8.3+ (cibles webhook). */
+    suspend fun ntfyTarget(): JsonObject? = runCatching { get("/cluster/notifications/endpoints/webhook/$NTFY_TARGET").asObj() }
+        .getOrElse { e -> if (e is PveApiException && (e.code == 500 || e.code == 404)) null else throw e }
+
+    suspend fun ntfyMatcher(): JsonObject? = runCatching { get("/cluster/notifications/matchers/$NTFY_TARGET").asObj() }.getOrNull()
+
+    /**
+     * Crée ou met à jour la cible webhook (JSON publié à la racine du serveur ntfy) et la règle
+     * qui lui envoie les notifications de la sévérité voulue.
+     */
+    suspend fun setupNtfy(ntfyServer: String, topic: String, severities: List<String>) {
+        val body = """{"topic":"$topic","title":"{{ escape title }}","message":"{{ escape message }}","tags":["{{ severity }}"]}"""
+        val b64 = java.util.Base64.getEncoder().encodeToString(body.toByteArray())
+        val target = mapOf(
+            "url" to ntfyServer.trimEnd('/') + "/", "method" to "post", "body" to b64,
+            "comment" to "PVE Mobile — alertes instantanées",
+        )
+        if (ntfyTarget() == null) post("/cluster/notifications/endpoints/webhook", target + ("name" to NTFY_TARGET))
+        else put("/cluster/notifications/endpoints/webhook/$NTFY_TARGET", target)
+        val matcher = mapOf(
+            "target" to NTFY_TARGET, "match-severity" to severities.joinToString(","), "mode" to "all",
+            "comment" to "PVE Mobile — alertes instantanées",
+        )
+        if (ntfyMatcher() == null) post("/cluster/notifications/matchers", matcher + ("name" to NTFY_TARGET))
+        else put("/cluster/notifications/matchers/$NTFY_TARGET", matcher)
+    }
+
+    suspend fun testNtfy() { post("/cluster/notifications/targets/$NTFY_TARGET/test") }
+
+    suspend fun removeNtfy() {
+        runCatching { delete("/cluster/notifications/matchers/$NTFY_TARGET") }
+        delete("/cluster/notifications/endpoints/webhook/$NTFY_TARGET")
+    }
+
     /** Paquets en attente de mise à jour sur un nœud (cache apt de Proxmox). */
     suspend fun aptUpdates(node: String): List<JsonObject> = get("/nodes/$node/apt/update").objects()
 
@@ -255,8 +368,9 @@ class PveClient(private val server: ServerConfig) {
     data class TermTicket(val port: Int, val ticket: String, val user: String)
 
     /** path : "/nodes/{node}" (shell du nœud) ou "/nodes/{node}/lxc/{vmid}" */
-    suspend fun termProxy(path: String, cmd: String? = null): TermTicket {
-        val d = post("$path/termproxy", cmd?.let { mapOf("cmd" to it) } ?: emptyMap()).asObj()
+    suspend fun termProxy(path: String, cmd: String? = null, cmdOpts: String? = null): TermTicket {
+        val form = buildMap { cmd?.let { put("cmd", it) }; cmdOpts?.let { put("cmd-opts", it) } }
+        val d = post("$path/termproxy", form).asObj()
         return TermTicket(d.str("port")!!.toInt(), d.str("ticket")!!, d.str("user") ?: server.username)
     }
 
@@ -274,6 +388,7 @@ class PveClient(private val server: ServerConfig) {
     companion object {
         private val sessions = ConcurrentHashMap<String, Session>()
         private val pendingTfa = ConcurrentHashMap<String, PendingTfa>()
+        const val NTFY_TARGET = "pvemobile-ntfy"
         fun forget(serverId: String) { sessions.remove(serverId); pendingTfa.remove(serverId) }
         fun cachedSession(serverId: String): Session? = sessions[serverId]?.takeIf { it.valid }
     }

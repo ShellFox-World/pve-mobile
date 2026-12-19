@@ -6,6 +6,8 @@ import android.os.Build
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import fr.shellfox.pvemobile.ui.PveTheme
+import fr.shellfox.pvemobile.ui.AppStoreScreen
+import fr.shellfox.pvemobile.ui.decodeOpts
 import fr.shellfox.pvemobile.ui.LockGate
 import fr.shellfox.pvemobile.ui.SettingsScreen
 import androidx.activity.compose.setContent
@@ -80,14 +82,19 @@ fun AppNav() {
         ) {
             ServerEditScreen(it.arguments?.getString("id"), onBack = back, qr = it.arguments?.getString("qr"))
         }
+        composable("alerts/{sid}") { e -> fr.shellfox.pvemobile.ui.AlertsScreen(e.arguments!!.getString("sid")!!, onBack = back) }
         composable("server/{sid}") { e ->
             val sid = e.arguments!!.getString("sid")!!
-            DashboardScreen(
+            val ctx = LocalContext.current
+            val isPbs = androidx.compose.runtime.remember(sid) { fr.shellfox.pvemobile.data.ServerStore.get(ctx).get(sid)?.isPbs == true }
+            if (isPbs) fr.shellfox.pvemobile.ui.PbsScreen(sid, onBack = back, onTask = { t -> nav.navigate("task/$sid/localhost/${enc(t.upid)}") })
+            else DashboardScreen(
                 serverId = sid,
                 onBack = back,
                 onNode = { node -> nav.navigate("node/$sid/${enc(node)}") },
                 onGuest = { g -> nav.navigate("guest/$sid/${enc(g.node)}/${g.type}/${g.vmid}") },
                 onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
+                onAlerts = { nav.navigate("alerts/$sid") },
             )
         }
         composable("node/{sid}/{node}") { e ->
@@ -99,7 +106,15 @@ fun AppNav() {
                 onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
                 onShell = { nav.navigate("console/$sid/${enc(node)}/shell/0") },
                 onUpgrade = { nav.navigate("console/$sid/${enc(node)}/upgrade/0") },
+                onAppStore = { nav.navigate("appstore/$sid/${enc(node)}") },
             )
+        }
+        composable("appstore/{sid}/{node}") { e ->
+            val sid = e.arguments!!.getString("sid")!!
+            val node = e.arguments!!.getString("node")!!
+            AppStoreScreen(sid, node, onBack = back) { opts, label ->
+                nav.navigate("console/$sid/${enc(node)}/appstore/0?opts=$opts&label=${enc(label)}")
+            }
         }
         composable(
             "guest/{sid}/{node}/{type}/{vmid}",
@@ -121,13 +136,18 @@ fun AppNav() {
             TaskLogScreen(a.getString("sid")!!, a.getString("node")!!, a.getString("upid")!!, onBack = back)
         }
         composable(
-            "console/{sid}/{node}/{kind}/{vmid}",
-            arguments = listOf(navArgument("vmid") { type = NavType.IntType }),
+            "console/{sid}/{node}/{kind}/{vmid}?opts={opts}&label={label}",
+            arguments = listOf(
+                navArgument("vmid") { type = NavType.IntType },
+                navArgument("opts") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("label") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
         ) { e ->
             val a = e.arguments!!
             val kind = a.getString("kind")!!
             if (kind == "kvm") ConsoleScreen(a.getString("sid")!!, a.getString("node")!!, kind, a.getInt("vmid"), onBack = back)
-            else TerminalScreen(a.getString("sid")!!, a.getString("node")!!, kind, a.getInt("vmid"), onBack = back)
+            else TerminalScreen(a.getString("sid")!!, a.getString("node")!!, kind, a.getInt("vmid"), onBack = back,
+                cmdOpts = a.getString("opts")?.let(::decodeOpts), label = a.getString("label"))
         }
     }
 }

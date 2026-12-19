@@ -18,7 +18,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = ciVersionCode
-        versionName = "1.2.$ciVersionCode" // 1.2 : anglais, widget, mises à jour des nœuds, QR code
+        versionName = "1.3.$ciVersionCode" // 1.3 : App Store, création/clonage/migration, alertes ntfy, PBS
     }
 
     // Signature : la clé n'est JAMAIS dans le repo.

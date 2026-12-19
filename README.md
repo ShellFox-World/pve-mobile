@@ -95,3 +95,10 @@ Chaque tag `v*` publie l'APK dans les Releases.
 ## Licence
 
 [GPL-3.0](LICENSE) © ShellFox
+
+### Nouveautés 1.3
+
+- **App Store dans l'appli** : le catalogue de l'addon [pve-appstore](https://github.com/ShellFox-World/pve-appstore) (800+ applis), recherche, catégories, installation rapide ou en mode avancé (terminal).
+- **Création, clonage, migration** : nouveau conteneur LXC depuis un modèle, clonage (complet ou lié depuis un modèle), migration à chaud entre nœuds.
+- **Alertes instantanées** : PVE Mobile configure une cible webhook Proxmox (PVE 8.3+) vers un sujet [ntfy](https://ntfy.sh) ; l'appli ntfy affiche les alertes aussitôt.
+- **Proxmox Backup Server** : ajoute un serveur PBS (port 8007) pour suivre datastores, groupes, GC, vérifications et tâches.

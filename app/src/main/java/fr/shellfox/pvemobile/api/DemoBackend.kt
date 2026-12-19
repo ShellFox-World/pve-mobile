@@ -110,6 +110,9 @@ object DemoBackend {
             path == "/version" -> buildJsonObject { put("version", "9.1.2"); put("release", "9.1"); put("repoid", "demo") }
             path == "/cluster/resources" -> resources(params["type"])
             path == "/cluster/tasks" -> JsonArray(tasks.take(50).map(::taskJson))
+            p.size >= 3 && p[0] == "cluster" && p[1] == "notifications" -> notif(method, p.drop(2), params)
+            path == "/cluster/nextid" -> JsonPrimitive("${(guests.filter { it.vmid < 9000 }.maxOf { it.vmid }) + 1}")
+            p.size == 3 && p[2] == "lxc" && method == "POST" -> createCt(p[1], params)
             p.size == 3 && p[0] == "nodes" && p[2] == "status" ->
                 if (method == "GET") nodeStatus(p[1]) else JsonPrimitive(addTask(p[1], params["command"] ?: "reboot", ""))
             p.lastOrNull() == "rrddata" -> rrd(p, params["timeframe"] ?: "hour")
@@ -120,7 +123,9 @@ object DemoBackend {
             p.size == 5 && p[2] == "tasks" && p[4] == "status" -> taskStatus(p[3])
             p.size == 5 && p[2] == "tasks" && p[4] == "log" -> taskLog(p[3])
             p.size == 3 && p[2] == "storage" -> storageList(p[1], params["content"])
-            p.size == 5 && p[2] == "storage" && p[4] == "content" -> backupList(p[3], params["vmid"]?.toIntOrNull())
+            p.size == 3 && p[2] == "network" -> JsonArray(listOf("vmbr0", "vmbr1").map { buildJsonObject { put("iface", it); put("type", "bridge"); put("active", 1) } })
+            p.size == 5 && p[2] == "storage" && p[4] == "content" ->
+                if (params["content"] == "vztmpl") vztmpl(p[3]) else backupList(p[3], params["vmid"]?.toIntOrNull())
             p.size == 3 && p[2] == "vzdump" -> vzdump(p[1], params)
             p.size >= 4 && (p[2] == "qemu" || p[2] == "lxc") -> guestRoute(method, p, params)
             p.lastOrNull() == "termproxy" -> throw PveApiException(0, "Mode démo : le terminal est simulé localement.")
@@ -134,6 +139,18 @@ object DemoBackend {
         return when {
             rest == listOf("status", "current") -> guestStatus(g)
             rest == listOf("config") -> guestConfig(g)
+            rest == listOf("clone") && method == "POST" -> {
+                val id = params["newid"]?.toIntOrNull() ?: throw PveApiException(400, "newid")
+                if (guests.any { it.vmid == id }) throw PveApiException(400, "VMID $id déjà utilisé")
+                val name = params["name"] ?: params["hostname"] ?: "${g.name}-clone"
+                guests.add(g.copy(vmid = id, name = name, node = params["target"] ?: g.node, status = "stopped", template = false, tags = g.tags.replace("template", "")))
+                JsonPrimitive(addTask(g.node, if (g.type == "lxc") "vzclone" else "qmclone", "${g.vmid}"))
+            }
+            rest == listOf("migrate") && method == "POST" -> {
+                val target = params["target"] ?: throw PveApiException(400, "target")
+                val i = guests.indexOf(g); guests[i] = g.copy(node = target)
+                JsonPrimitive(addTask(g.node, if (g.type == "lxc") "vzmigrate" else "qmigrate", "${g.vmid}"))
+            }
             rest.size == 2 && rest[0] == "status" && method == "POST" -> {
                 if (g.template) throw PveApiException(400, "Un modèle ne peut pas être démarré.")
                 g.status = when (rest[1]) {
@@ -340,6 +357,73 @@ object DemoBackend {
             }
         },
     )
+
+    private fun vztmpl(storage: String): JsonArray =
+        if (storage != "local") JsonArray(emptyList()) else JsonArray(
+            listOf("debian-13-standard_13.1-2_amd64.tar.zst", "ubuntu-24.04-standard_24.04-2_amd64.tar.zst", "alpine-3.22-default_20250617_amd64.tar.xz")
+                .map { buildJsonObject { put("volid", "local:vztmpl/$it"); put("content", "vztmpl"); put("format", "tzst") } },
+        )
+
+    private fun createCt(node: String, params: Map<String, String>): JsonElement {
+        val id = params["vmid"]?.toIntOrNull() ?: throw PveApiException(400, "vmid")
+        if (guests.any { it.vmid == id }) throw PveApiException(400, "VMID $id déjà utilisé")
+        val disk = params["rootfs"]?.substringAfter(':')?.toLongOrNull() ?: 8
+        guests.add(
+            Guest(id, params["hostname"] ?: "ct$id", "lxc", node, if (params["start"] == "1") "running" else "stopped",
+                params["cores"]?.toIntOrNull() ?: 1, (params["memory"]?.toLongOrNull() ?: 512) * 1024 * 1024, disk * GB, "", "debian"),
+        )
+        return JsonPrimitive(addTask(node, "vzcreate", "$id"))
+    }
+
+    private val notifStore = mutableMapOf<String, Map<String, String>>()
+
+    private fun notif(method: String, p: List<String>, params: Map<String, String>): JsonElement {
+        val kind = when { p[0] == "matchers" -> "m"; p.getOrNull(1) == "webhook" -> "w"; p[0] == "targets" -> "t"; else -> "?" }
+        val name = if (kind == "w") p.getOrNull(2) else p.getOrNull(1)
+        return when {
+            kind == "t" -> if (notifStore.containsKey("w:$name")) JsonNull else throw PveApiException(500, "cible inconnue")
+            method == "GET" && name != null -> notifStore["$kind:$name"]?.let { m -> buildJsonObject { m.forEach { (k, v) -> put(k, v) } } }
+                ?: throw PveApiException(500, "$name n'existe pas")
+            method == "POST" -> { notifStore["$kind:${params["name"]}"] = params; JsonNull }
+            method == "PUT" && name != null -> { notifStore["$kind:$name"] = params + ("name" to name); JsonNull }
+            method == "DELETE" && name != null -> { notifStore.remove("$kind:$name"); JsonNull }
+            else -> JsonNull
+        }
+    }
+
+    fun catalog(): JsonObject = buildJsonObject {
+        put("generated", now())
+        put("categories", buildJsonArray { listOf("Media", "Automation", "Monitoring", "Network").forEach { add(buildJsonObject { put("name", it) }) } })
+        put("apps", buildJsonArray {
+            data class A(val slug: String, val name: String, val cat: String, val desc: String, val port: Int, val cpu: Int, val ram: Int, val disk: Int)
+            listOf(
+                A("jellyfin", "Jellyfin", "Media", "Serveur multimédia libre : films, séries, musique.", 8096, 2, 2048, 16),
+                A("n8n", "n8n", "Automation", "Automatisation de workflows, alternative auto-hébergée à Zapier.", 5678, 2, 2048, 10),
+                A("uptimekuma", "Uptime Kuma", "Monitoring", "Supervision de sites et services avec alertes.", 3001, 1, 1024, 4),
+                A("adguard", "AdGuard Home", "Network", "Bloqueur de publicités et de traqueurs pour tout le réseau.", 3000, 1, 512, 2),
+                A("homeassistant-core", "Home Assistant Core", "Automation", "Domotique : appareils, scènes et automatisations.", 8123, 2, 2048, 8),
+                A("grafana", "Grafana", "Monitoring", "Tableaux de bord et graphiques pour tes métriques.", 3000, 1, 512, 2),
+            ).forEach { a ->
+                add(buildJsonObject {
+                    put("key", "cs:${a.slug}"); put("source", "community"); put("slug", a.slug); put("name", a.name)
+                    put("description", a.desc); put("type", "lxc"); put("port", a.port); put("quick", true)
+                    put("categories", buildJsonArray { add(JsonPrimitive(a.cat)) })
+                    put("website", "https://community-scripts.github.io/ProxmoxVE/scripts?id=${a.slug}")
+                    put("variants", buildJsonObject {
+                        put("default", buildJsonObject {
+                            put("script", "ct/${a.slug}.sh")
+                            put("resources", buildJsonObject { put("cpu", a.cpu); put("ram", a.ram); put("hdd", a.disk); put("os", "debian") })
+                        })
+                    })
+                })
+            }
+        })
+    }
+
+    fun fakeInstall(name: String) =
+        "\u001b[1;33m⚙ Installation de $name (mode démo)\u001b[0m\r\n" +
+            "  ✔ Conteneur LXC créé\r\n  ✔ Système mis à jour\r\n  ✔ $name installé\r\n  ✔ Service démarré\r\n" +
+            "\u001b[1;32m✔ Terminé\u001b[0m (rien n'a été réellement installé)\r\n\r\n"
 
     // ------------------------------------------------------------------ terminal simulé
 

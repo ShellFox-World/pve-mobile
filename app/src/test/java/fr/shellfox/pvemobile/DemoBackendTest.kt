@@ -55,3 +55,34 @@ class I18nTest {
         org.junit.Assert.assertEquals("Démarrer web ?", tr("Démarrer %s ?", "web"))
     }
 }
+
+class DemoLot3Test {
+    private val c = PveClient(ServerConfig.demo())
+
+    @Test fun cloneMigrationCreation() = runBlocking {
+        val id = c.nextId()
+        assertTrue(id > 100)
+        c.clone("pve-alpha", GuestType.LXC, 201, id, "copie", true, null)
+        assertTrue(c.resources().any { it.vmid == id && it.name == "copie" })
+        c.migrate("pve-alpha", GuestType.LXC, id, "pve-beta", false)
+        assertEquals("pve-beta", c.resources().first { it.vmid == id }.node)
+        val tpl = c.ctTemplates("pve-alpha")
+        assertTrue(tpl.isNotEmpty())
+        val id2 = c.nextId()
+        c.createLxc("pve-alpha", mapOf("vmid" to "$id2", "hostname" to "neuf", "ostemplate" to tpl.first(), "rootfs" to "local-lvm:8", "start" to "1"))
+        assertEquals("running", c.resources().first { it.vmid == id2 }.status)
+    }
+
+    @Test fun catalogueEtAlertes() = runBlocking {
+        val cat = c.appStoreCatalog()!!
+        assertTrue((cat["apps"] as kotlinx.serialization.json.JsonArray).size >= 5)
+        assertNull(c.ntfyTarget())
+        c.setupNtfy("https://ntfy.sh", "pvemobile-test123456", listOf("warning", "error"))
+        assertNotNull(c.ntfyTarget()); assertNotNull(c.ntfyMatcher())
+        c.testNtfy()
+        c.setupNtfy("https://ntfy.sh", "pvemobile-test123456", listOf("error")) // mise à jour
+        assertEquals("error", c.ntfyMatcher()!!.str("match-severity"))
+        c.removeNtfy()
+        assertNull(c.ntfyTarget())
+    }
+}

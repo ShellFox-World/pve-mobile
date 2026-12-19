@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Computer
@@ -81,6 +82,7 @@ fun DashboardScreen(
     onNode: (String) -> Unit,
     onGuest: (Resource) -> Unit,
     onTask: (PveTask) -> Unit,
+    onAlerts: () -> Unit = {},
 ) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
@@ -103,6 +105,7 @@ fun DashboardScreen(
                 TopAppBar(
                     title = { Text(server.label) },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
+                    actions = { IconButton(onClick = onAlerts) { Icon(Icons.Default.NotificationsActive, tr("Alertes instantanées")) } },
                 )
                 PrimaryTabRow(selectedTabIndex = tab) {
                     tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }

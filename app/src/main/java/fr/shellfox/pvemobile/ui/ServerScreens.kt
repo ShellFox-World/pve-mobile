@@ -134,6 +134,7 @@ fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit, onSett
 
 @Composable
 private fun ServerCard(server: ServerConfig, onClick: () -> Unit, onEdit: () -> Unit) {
+    if (server.isPbs) { PbsServerCard(server, onClick, onEdit); return }
     val summary = rememberLoader(server) { PveClient(server).resources() }
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable(onClick = onClick),
@@ -195,7 +196,7 @@ fun ServerEditScreen(serverId: String?, onBack: () -> Unit, qr: String? = null) 
         s = current
         PveClient.forget(current.id)
         scope.launch {
-            try { testResult = tr("Connecté — Proxmox VE %s", PveClient(current).version()) }
+            try { testResult = tr("Connecté — %s", (if (current.isPbs) "" else "Proxmox VE ") + PveClient(current).version()) }
             catch (e: Throwable) { testError = e }
             finally { testing = false }
         }
@@ -235,6 +236,19 @@ fun ServerEditScreen(serverId: String?, onBack: () -> Unit, qr: String? = null) 
                 tr("Pour générer le QR code, lance sur le nœud :") + " bash <(curl -fsSL https://raw.githubusercontent.com/ShellFox-World/pve-mobile/main/tools/pve-mobile-qr.sh)",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(tr("Type de serveur"), style = MaterialTheme.typography.titleSmall)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("pve" to "Proxmox VE", "pbs" to "Backup Server").forEachIndexed { i, (k, l) ->
+                    SegmentedButton(
+                        selected = s.kind == k,
+                        onClick = {
+                            val port = when { k == "pbs" && s.port == 8006 -> 8007; k == "pve" && s.port == 8007 -> 8006; else -> s.port }
+                            s = s.copy(kind = k, port = port, pinnedSha256 = if (k != s.kind) null else s.pinnedSha256)
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                    ) { Text(l) }
+                }
+            }
             OutlinedTextField(s.name, { s = s.copy(name = it) }, label = { Text(tr("Nom (ex. Box2)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

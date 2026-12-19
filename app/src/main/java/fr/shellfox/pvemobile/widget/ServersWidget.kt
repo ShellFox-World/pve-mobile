@@ -63,7 +63,7 @@ object WidgetUpdater {
     suspend fun refresh(ctx: Context) {
         val servers = ServerStore.get(ctx).servers.value
             // le mot de passe + 2FA ne peut pas servir en arrière-plan : tokens et démo seulement
-            .filter { it.demo || it.authMode == AuthMode.TOKEN }
+            .filter { !it.isPbs && (it.demo || it.authMode == AuthMode.TOKEN) }
             .take(5)
             .map { s ->
                 try {
