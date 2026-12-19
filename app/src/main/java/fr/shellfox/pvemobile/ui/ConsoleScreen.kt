@@ -107,7 +107,7 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                 kotlinx.coroutines.delay(1000)
                             }
                         }
-                        if (diag.isNotEmpty()) Text(diag, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                        if (diag.isNotEmpty()) Text(diag, style = MaterialTheme.typography.labelSmall, maxLines = 4)
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
@@ -239,6 +239,12 @@ if(!c.offsetWidth&&c.width){
   window.dispatchEvent(new Event('resize'));
   r+=' (masqué → '+(why.join(',')||'?')+')';
 }
-if(st&&st.textContent)r+=' · '+st.textContent.trim().slice(0,80);return r;})()"""
+var b=c.getBoundingClientRect();r+=' @'+Math.round(b.left)+','+Math.round(b.top)+' '+Math.round(b.width)+'x'+Math.round(b.height);
+var px='?';try{var d=c.getContext('2d').getImageData(Math.floor(c.width/2),Math.floor(c.height/4),1,1).data;px=d[0]+','+d[1]+','+d[2]+','+d[3];}catch(x){px='err';}
+r+=' px '+px;
+var top=document.elementFromPoint(Math.max(1,b.left+b.width/2),Math.max(1,b.top+Math.min(b.height,200)/2));
+r+=' dessus '+(top?(top.id||top.tagName):'-');
+if(b.bottom<0||b.top>innerHeight||b.right<0||b.left>innerWidth)c.scrollIntoView();
+if(st&&st.textContent)r+=' · '+st.textContent.trim().slice(0,60);return r;})()"""
 
 private const val NO_WEBGL_JS = """(function(){var g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,o){if(/webgl/i.test(String(t)))return null;return g.apply(this,arguments);};})();"""
