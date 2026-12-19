@@ -92,7 +92,24 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(title) },
+                title = {
+                    Column {
+                        Text(title)
+                        var diag by remember { mutableStateOf("") }
+                        androidx.compose.runtime.LaunchedEffect(bridge, webView) {
+                            while (true) {
+                                val br = bridge; val wv = webView
+                                if (br != null && wv != null) {
+                                    wv.evaluateJavascript(DIAG_JS) { r ->
+                                        diag = "${br.state} · ↓ ${br.bytesIn.get() / 1024} Ko ↑ ${br.bytesOut.get() / 1024} Ko · " + r.trim('"')
+                                    }
+                                }
+                                kotlinx.coroutines.delay(1000)
+                            }
+                        }
+                        if (diag.isNotEmpty()) Text(diag, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                    }
+                },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
                 actions = { IconButton(onClick = { webView?.reload() }) { Icon(Icons.Default.Refresh, tr("Recharger")) } },
             )
@@ -202,5 +219,10 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
     }
 }
 
+
+/** Taille de l'écran VNC et message d'état de noVNC, pour le diagnostic. */
+private const val DIAG_JS = """(function(){var c=document.querySelector('canvas');var st=document.getElementById('noVNC_status');
+var r=c?('écran '+c.width+'x'+c.height+(c.offsetWidth?'':' (masqué)')):'pas d\'écran';
+if(st&&st.textContent)r+=' · '+st.textContent.trim().slice(0,80);return r;})()"""
 
 private const val NO_WEBGL_JS = """(function(){var g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,o){if(/webgl/i.test(String(t)))return null;return g.apply(this,arguments);};})();"""

@@ -21,6 +21,10 @@ import java.util.concurrent.ConcurrentHashMap
 class ConsoleBridge(private val web: WebView, private val client: PveClient, private val ticket: String, private val host: String) {
     private val main = Handler(Looper.getMainLooper())
     private val socks = ConcurrentHashMap<Int, WebSocket>()
+    /** Diagnostic affiché sous le titre : état de la liaison et octets échangés. */
+    @Volatile var state: String = "en attente"
+    val bytesIn = java.util.concurrent.atomic.AtomicLong()
+    val bytesOut = java.util.concurrent.atomic.AtomicLong()
 
     private fun js(code: String) { main.post { runCatching { web.evaluateJavascript(code, null) } } }
     private fun q(s: String) = "'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ") + "'"
@@ -28,26 +32,30 @@ class ConsoleBridge(private val web: WebView, private val client: PveClient, pri
     @JavascriptInterface
     fun open(id: Int, url: String, protocol: String?) {
         val u = runCatching { android.net.Uri.parse(url) }.getOrNull()
-        if (u?.host != host || u.path?.contains("vncwebsocket") != true) { js("__pvews.close($id,1006,'refusé')"); return }
+        if (u?.host != host || u.path?.contains("vncwebsocket") != true) { state = "refusé ($url)"; js("__pvews.close($id,1006,'refusé')"); return }
+        state = "connexion…"
         socks[id] = client.openConsoleSocket(url, ticket, protocol, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) =
-                js("__pvews.open($id,${q(response.header("Sec-WebSocket-Protocol") ?: "")})")
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) =
-                js("__pvews.msg($id,'${bytes.base64()}',true)")
+            override fun onOpen(webSocket: WebSocket, response: Response) = run { state = "connecté" }.let {
+                js("__pvews.open($id,${q(response.header("Sec-WebSocket-Protocol") ?: "")})") }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = bytesIn.addAndGet(bytes.size.toLong()).let {
+                js("__pvews.msg($id,'${bytes.base64()}',true)") }
             override fun onMessage(webSocket: WebSocket, text: String) =
                 js("__pvews.msg($id,'${Base64.encodeToString(text.toByteArray(), Base64.NO_WRAP)}',false)")
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { socks.remove(id); js("__pvews.close($id,$code,${q(reason)})") }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { socks.remove(id); state = "fermé ($code)"; js("__pvews.close($id,$code,${q(reason)})") }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 socks.remove(id)
                 val why = response?.let { "HTTP ${it.code}" } ?: (t.message ?: t.javaClass.simpleName)
+                state = "échec : $why"
                 js("__pvews.error($id,${q(why)});__pvews.close($id,1006,${q(why)})")
             }
         })
     }
 
     @JavascriptInterface
-    fun send(id: Int, b64: String) { socks[id]?.send(Base64.decode(b64, Base64.NO_WRAP).toByteString()) }
+    fun send(id: Int, b64: String) {
+        val b = Base64.decode(b64, Base64.NO_WRAP); bytesOut.addAndGet(b.size.toLong()); socks[id]?.send(b.toByteString())
+    }
 
     @JavascriptInterface
     fun sendText(id: Int, text: String) { socks[id]?.send(text) }
