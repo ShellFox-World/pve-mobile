@@ -65,7 +65,7 @@ function b2u(b){var s=atob(b),n=s.length,u=new Uint8Array(n);for(var i=0;i<n;i++
 function u2b(u){var s='',C=0x8000;for(var i=0;i<u.length;i+=C)s+=String.fromCharCode.apply(null,u.subarray(i,i+C));return btoa(s);}
 function W(url,protocols){
  if(!/vncwebsocket/.test(String(url)))return protocols===undefined?new Native(url):new Native(url,protocols);
- var self=this;this.url=String(url);this.readyState=0;this.binaryType='blob';this.bufferedAmount=0;this.extensions='';
+ var self=this;this.url=String(url);this.readyState=0;this.onopen=null;this.onmessage=null;this.onerror=null;this.onclose=null;this.binaryType='blob';this.bufferedAmount=0;this.extensions='';
  this.protocol=Array.isArray(protocols)?(protocols[0]||''):(protocols||'');this._l={};this._id=next++;socks[this._id]=this;
  var abs=new URL(this.url,location.href).href.replace(/^http/,'ws');
  setTimeout(function(){PveWs.open(self._id,abs,self.protocol);},0);
