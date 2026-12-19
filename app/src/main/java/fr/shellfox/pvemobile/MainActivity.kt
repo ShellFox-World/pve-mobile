@@ -95,6 +95,7 @@ fun AppNav() {
                 onGuest = { g -> nav.navigate("guest/$sid/${enc(g.node)}/${g.type}/${g.vmid}") },
                 onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
                 onAlerts = { nav.navigate("alerts/$sid") },
+                onAppStore = { node -> nav.navigate("appstore/$sid/${enc(node)}") },
             )
         }
         composable("node/{sid}/{node}") { e ->

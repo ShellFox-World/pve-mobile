@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Computer
@@ -83,6 +84,7 @@ fun DashboardScreen(
     onGuest: (Resource) -> Unit,
     onTask: (PveTask) -> Unit,
     onAlerts: () -> Unit = {},
+    onAppStore: (String) -> Unit = {},
 ) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
@@ -105,7 +107,11 @@ fun DashboardScreen(
                 TopAppBar(
                     title = { Text(server.label) },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
-                    actions = { IconButton(onClick = onAlerts) { Icon(Icons.Default.NotificationsActive, tr("Alertes instantanées")) } },
+                    actions = {
+                        val firstNode = state.data?.resources?.filter { it.type == "node" && it.isRunning }?.map { it.node }?.sorted()?.firstOrNull()
+                        if (firstNode != null) IconButton(onClick = { onAppStore(firstNode) }) { Icon(Icons.Default.Storefront, "App Store") }
+                        IconButton(onClick = onAlerts) { Icon(Icons.Default.NotificationsActive, tr("Alertes instantanées")) }
+                    },
                 )
                 PrimaryTabRow(selectedTabIndex = tab) {
                     tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
