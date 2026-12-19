@@ -128,6 +128,7 @@ object I18n {
         "Échap" to "Esc", "Équivaut à débrancher la prise : risque de perte de données." to "Like pulling the plug: risk of data loss.",
         "État" to "Status", "Éteindre" to "Shut down", "Éteindre %s ?" to "Shut down %s?", "⏎ Entrée" to "⏎ Enter", "★ Favoris" to "★ Favorites",
         // v1.3
+        "Connexion à la console impossible : %s" to "Cannot connect to the console: %s",
         "  · " to "  · ",
         "%d datastore(s) · %s / %s" to "%d datastore(s) · %s / %s",
         "%s libérés" to "%s freed",

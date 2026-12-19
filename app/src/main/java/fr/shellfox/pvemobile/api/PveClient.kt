@@ -374,6 +374,18 @@ class PveClient(private val server: ServerConfig) {
         return TermTicket(d.str("port")!!.toInt(), d.str("ticket")!!, d.str("user") ?: server.username)
     }
 
+    /**
+     * WebSocket ouvert par l'appli pour le compte de la console noVNC (WebView) : passe par notre
+     * client OkHttp, donc par le certificat épinglé, ce que la WebView ne sait pas faire pour un wss.
+     */
+    fun openConsoleSocket(wsUrl: String, ticket: String, protocol: String?, listener: okhttp3.WebSocketListener): okhttp3.WebSocket {
+        val b = Request.Builder().url(wsUrl.replaceFirst("wss://", "https://"))
+            .header("Cookie", "${if (server.isPbs) "PBSAuthCookie" else "PVEAuthCookie"}=${URLEncoder.encode(ticket, "UTF-8")}")
+        if (!protocol.isNullOrBlank()) b.header("Sec-WebSocket-Protocol", protocol)
+        val ws = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build()
+        return ws.newWebSocket(b.build(), listener)
+    }
+
     suspend fun openTerminal(path: String, t: TermTicket, listener: okhttp3.WebSocketListener): okhttp3.WebSocket {
         val u = url("$path/vncwebsocket", mapOf("port" to t.port.toString(), "vncticket" to t.ticket))
         val wsUrl = u.toString().replaceFirst("https://", "wss://")

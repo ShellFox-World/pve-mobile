@@ -67,6 +67,7 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
     var session by remember { mutableStateOf<Session?>(null) }
     var webError by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var bridge by remember { mutableStateOf<ConsoleBridge?>(null) }
 
     val loader = rememberLoader(server) {
         try { client.consoleSession().also { session = it } }
@@ -102,7 +103,7 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
         when {
             s != null -> {
                 val context = LocalContext.current
-                DisposableEffect(Unit) { onDispose { webView?.destroy() } }
+                DisposableEffect(Unit) { onDispose { bridge?.closeAll(); webView?.destroy() } }
                 Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
                     webError?.let { Text(it, color = Red, modifier = Modifier.padding(12.dp)) }
                     AndroidView(
@@ -126,7 +127,7 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                         else { handler.cancel(); webError = tr("Certificat refusé : teste d'abord la connexion dans la fiche du serveur pour l'approuver.") }
                                     }
                                     override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) {
-                                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(NO_WEBGL_JS, null)
+                                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) view.evaluateJavascript(NO_WEBGL_JS + ConsoleBridge.JS, null)
                                     }
                                     override fun onPageFinished(view: WebView, u: String?) {
                                         // recalcule la taille du terminal une fois la page affichée
@@ -146,8 +147,12 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                 // Le terminal de Proxmox active WebGL dès que le navigateur l'annonce ; dans la WebView
                                 // Android le rendu WebGL reste noir. On masque WebGL pour forcer le rendu DOM classique.
                                 val origin = Uri.parse(server.baseUrl).let { u -> "${u.scheme}://${u.host}" + if (u.port > 0) ":${u.port}" else "" }
+                                // Les WebSocket de noVNC passent par l'appli (certificat épinglé + cookie de session).
+                                val br = ConsoleBridge(this, client, s.ticket, Uri.parse(server.baseUrl).host ?: "")
+                                addJavascriptInterface(br, "PveWs")
+                                bridge = br
                                 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                                    WebViewCompat.addDocumentStartJavaScript(this, NO_WEBGL_JS, setOf(origin))
+                                    WebViewCompat.addDocumentStartJavaScript(this, NO_WEBGL_JS + ConsoleBridge.JS, setOf(origin))
                                 }
                                 webChromeClient = object : WebChromeClient() {
                                     // Le terminal de Proxmox signale ses erreurs par alert() : on les affiche au lieu de les perdre.
@@ -155,7 +160,10 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                         webError = message; result.confirm(); return true
                                     }
                                     override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                                        if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) android.util.Log.w("PveConsole", m.message())
+                                        if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                            android.util.Log.w("PveConsole", m.message())
+                                            if (m.message().contains("PVE Mobile websocket")) webError = tr("Connexion à la console impossible : %s", m.message().substringAfter(": "))
+                                        }
                                         return true
                                     }
                                 }
