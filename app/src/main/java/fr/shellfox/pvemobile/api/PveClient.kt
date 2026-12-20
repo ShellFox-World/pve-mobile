@@ -368,8 +368,8 @@ class PveClient(private val server: ServerConfig) {
     data class TermTicket(val port: Int, val ticket: String, val user: String)
 
     /** path : "/nodes/{node}" (shell du nœud) ou "/nodes/{node}/lxc/{vmid}" */
-    suspend fun termProxy(path: String, cmd: String? = null, cmdOpts: String? = null): TermTicket {
-        val form = buildMap { cmd?.let { put("cmd", it) }; cmdOpts?.let { put("cmd-opts", it) } }
+    suspend fun termProxy(path: String, cmd: String? = null, cmdOpts: String? = null, extra: Map<String, String> = emptyMap()): TermTicket {
+        val form = buildMap { cmd?.let { put("cmd", it) }; cmdOpts?.let { put("cmd-opts", it) }; putAll(extra) }
         val d = post("$path/termproxy", form).asObj()
         return TermTicket(d.str("port")!!.toInt(), d.str("ticket")!!, d.str("user") ?: server.username)
     }

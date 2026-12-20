@@ -18,7 +18,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = ciVersionCode
-        versionName = "1.5.$ciVersionCode" // 1.5 : recherche globale, agent QEMU, disques/ZFS, journal, actions groupées, tags, WoL, raccourcis
+        versionName = "1.6.$ciVersionCode" // 1.6 : utilisateurs/jetons, console série, certificats, PBS avancé, tablette, sauvegarde, notifications, santé
     }
 
     // Signature : la clé n'est JAMAIS dans le repo.

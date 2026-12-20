@@ -149,3 +149,30 @@ class DemoLot5Test {
         assertEquals("AA:BB:CC:DD:EE:FF", c.wakeNode("pve-alpha"))
     }
 }
+
+class DemoLot6Test {
+    private val c = PveClient(ServerConfig.demo())
+
+    @Test fun utilisateursJetonsAcl() = runBlocking {
+        assertEquals(3, c.users().size)
+        c.setUserEnabled("stagiaire@pve", true)
+        assertEquals(1, c.users().first { it.str("userid") == "stagiaire@pve" }.int("enable"))
+        val secret = c.createToken("leo@pve", "tel", privsep = true, comment = "test")
+        assertTrue(secret.length > 10)
+        c.setAcl("/", "PVEAuditor", "tokens", "leo@pve!tel")
+        assertTrue(c.acl().any { it.str("ugid") == "leo@pve!tel" && it.str("type") == "token" })
+        c.setAcl("/", "PVEAuditor", "tokens", "leo@pve!tel", remove = true)
+        assertFalse(c.acl().any { it.str("ugid") == "leo@pve!tel" })
+        c.deleteToken("leo@pve", "tel")
+        assertTrue(c.users().first { it.str("userid") == "leo@pve" }["tokens"].objects().isEmpty())
+    }
+
+    @Test fun certificatsEtRelanceSauvegarde() = runBlocking {
+        val cert = servedCert(c.certificates("pve-beta"))!!
+        assertTrue((cert.lng("notafter") - System.currentTimeMillis() / 1000) / 86400 < 30)
+        assertEquals("notfound", c.subscription("pve-alpha").str("status"))
+        val failed = c.clusterTasks().first { it.type == "vzdump" && it.status != "OK" }
+        val args = c.vzdumpArgs(failed.node, failed.upid)!!
+        assertEquals("pbs-backup", args["storage"]); assertEquals("snapshot", args["mode"]); assertEquals(failed.id, args["vmid"])
+    }
+}

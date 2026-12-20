@@ -46,6 +46,7 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/servers_widget_info" />
         </receiver>
+        <receiver android:name=".work.NotifActionReceiver" android:exported="false" />
         <service
             android:name=".QuickTile"
             android:exported="true"

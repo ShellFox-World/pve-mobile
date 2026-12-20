@@ -64,7 +64,7 @@ private data class PbsData(val node: JsonObject?, val stores: List<PbsStore>, va
 /** Tableau de bord d'un Proxmox Backup Server. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PbsScreen(serverId: String, onBack: () -> Unit, onTask: (PveTask) -> Unit) {
+fun PbsScreen(serverId: String, onBack: () -> Unit, onTask: (PveTask) -> Unit, onGroup: (String, String, String) -> Unit = { _, _, _ -> }) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
     val snackbar = remember { SnackbarHostState() }
@@ -136,10 +136,10 @@ fun PbsScreen(serverId: String, onBack: () -> Unit, onTask: (PveTask) -> Unit) {
                                 AssistChip(onClick = { confirm = "gc" to name }, label = { Text(tr("Lancer le GC")) }, leadingIcon = { Icon(Icons.Default.CleaningServices, null) })
                                 AssistChip(onClick = { confirm = "verify" to name }, label = { Text(tr("Vérifier")) }, leadingIcon = { Icon(Icons.Default.VerifiedUser, null) })
                             }
-                            ds.groups?.sortedByDescending { it.lng("last-backup") }?.take(8)?.let { g ->
-                                if (g.isNotEmpty()) Text(tr("Groupes récents"), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+                            ds.groups?.sortedByDescending { it.lng("last-backup") }?.let { g ->
+                                if (g.isNotEmpty()) Text(tr("Groupes (touche pour les sauvegardes)"), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
                                 g.forEach { o ->
-                                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                    Row(Modifier.fillMaxWidth().clickable { onGroup(name, o.str("backup-type") ?: "vm", o.str("backup-id") ?: "") }.padding(vertical = 6.dp)) {
                                         Text("${o.str("backup-type")}/${o.str("backup-id")}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                                         Text("${o.lng("backup-count")} · ${date(o.lng("last-backup"))}", style = MaterialTheme.typography.bodySmall)
                                     }

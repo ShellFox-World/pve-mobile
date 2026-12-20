@@ -45,6 +45,12 @@ class AppPrefs private constructor(private val sp: SharedPreferences) {
         sp.edit().putStringSet("favorites", next).apply(); _favorites.value = next
     }
 
+    /** Remplace/complète les favoris (import d'une sauvegarde). */
+    fun mergeFavorites(extra: Set<String>) {
+        val next = _favorites.value + extra
+        sp.edit().putStringSet("favorites", next).apply(); _favorites.value = next
+    }
+
     companion object {
         @Volatile private var inst: AppPrefs? = null
         fun get(ctx: Context) = inst ?: synchronized(this) {

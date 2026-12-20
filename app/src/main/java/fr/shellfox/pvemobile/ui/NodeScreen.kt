@@ -133,6 +133,7 @@ fun NodeScreen(
                         }
                         item { HistorySection(client, "/nodes/$node", isNode = true) }
                         item { WolSection(client, node, snackbar) }
+                        item { CertSubSection(client, node) }
                         item {
                             SectionCard(tr("Actions du nœud")) {
                                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

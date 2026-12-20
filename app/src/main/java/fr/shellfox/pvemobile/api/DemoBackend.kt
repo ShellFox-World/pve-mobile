@@ -164,6 +164,20 @@ object DemoBackend {
                 if (wolMacs[p[1]] == null) throw PveApiException(500, "node '${p[1]}' has no wakeonlan configuration")
                 JsonPrimitive(wolMacs[p[1]]!!)
             }
+            p.isNotEmpty() && p[0] == "access" -> access(method, p.drop(1), params)
+            p.size == 4 && p[2] == "certificates" && p[3] == "info" -> buildJsonArray {
+                add(buildJsonObject { put("filename", "pve-root-ca.pem"); put("issuer", "/CN=Proxmox Virtual Environment/OU=demo/O=PVE Cluster Manager CA"); put("notafter", now() + 3000 * 86400L) })
+                add(buildJsonObject { put("filename", "pve-ssl.pem"); put("issuer", "/CN=Proxmox Virtual Environment/OU=demo/O=PVE Cluster Manager CA")
+                    put("notafter", now() + (if (p[1] == "pve-beta") 12 else 400) * 86400L); put("subject", "/CN=${p[1]}.demo") })
+            }
+            p.size == 3 && p[2] == "subscription" -> buildJsonObject { put("status", "notfound"); put("message", "There is no subscription key") }
+            p.size == 4 && p[2] == "apt" && p[3] == "repositories" -> buildJsonObject {
+                put("standard-repos", buildJsonArray {
+                    add(buildJsonObject { put("handle", "no-subscription"); put("name", "No-Subscription"); put("status", 1) })
+                    add(buildJsonObject { put("handle", "enterprise"); put("name", "Enterprise"); put("status", 0) })
+                })
+                put("infos", buildJsonArray { add(buildJsonObject { put("kind", "warning"); put("message", "The no-subscription repository is not recommended for production use") }) })
+            }
             p.contains("firewall") -> firewall(method, p.subList(0, p.indexOf("firewall")).joinToString("/"), p.drop(p.indexOf("firewall") + 1), params)
             path == "/cluster/ceph/status" -> throw PveApiException(500, "binary not installed: /usr/bin/ceph-mon")
             path == "/cluster/ha/status/current" -> buildJsonArray {
@@ -385,6 +399,39 @@ object DemoBackend {
 
     private val configEdits = mutableMapOf<Int, MutableMap<String, String>>()
     private var backupJobOn = true
+    private val demoUsers = mutableListOf(
+        mutableMapOf("userid" to "root@pam", "enable" to "1", "email" to "admin@demo.local"),
+        mutableMapOf("userid" to "leo@pve", "enable" to "1", "firstname" to "Léo"),
+        mutableMapOf("userid" to "stagiaire@pve", "enable" to "0", "expire" to "${now() + 30 * 86400}"),
+    )
+    private val demoTokens = mutableMapOf("root@pam" to mutableListOf("mobile" to "1"), "leo@pve" to mutableListOf<Pair<String, String>>())
+    private val demoAcl = mutableListOf(
+        mutableMapOf("path" to "/", "roleid" to "Administrator", "type" to "user", "ugid" to "leo@pve", "propagate" to "1"),
+        mutableMapOf("path" to "/vms/101", "roleid" to "PVEVMUser", "type" to "user", "ugid" to "stagiaire@pve", "propagate" to "1"),
+    )
+
+    private fun access(method: String, p: List<String>, params: Map<String, String>): JsonElement = when {
+        p == listOf("users") -> JsonArray(demoUsers.map { u -> buildJsonObject {
+            u.forEach { (k, v) -> put(k, if (k == "enable" || k == "expire") JsonPrimitive(v.toLong()) else JsonPrimitive(v)) }
+            put("tokens", buildJsonArray { demoTokens[u["userid"]].orEmpty().forEach { (t, ps) -> add(buildJsonObject { put("tokenid", t); put("privsep", ps.toInt()); put("comment", "PVE Mobile") }) } })
+        } })
+        p.size == 2 && p[0] == "users" && method == "PUT" -> { demoUsers.firstOrNull { it["userid"] == p[1] }?.set("enable", params["enable"] ?: "1"); JsonNull }
+        p.size == 4 && p[0] == "users" && p[2] == "token" && method == "POST" -> {
+            demoTokens.getOrPut(p[1]) { mutableListOf() }.add(p[3] to (params["privsep"] ?: "1"))
+            buildJsonObject { put("full-tokenid", "${p[1]}!${p[3]}"); put("value", java.util.UUID.randomUUID().toString()) }
+        }
+        p.size == 4 && p[0] == "users" && p[2] == "token" && method == "DELETE" -> { demoTokens[p[1]]?.removeAll { it.first == p[3] }; JsonNull }
+        p == listOf("acl") && method == "GET" -> JsonArray(demoAcl.map { a -> buildJsonObject { a.forEach { (k, v) -> put(k, if (k == "propagate") JsonPrimitive(v.toInt()) else JsonPrimitive(v)) } } })
+        p == listOf("acl") && method == "PUT" -> {
+            val ug = params["users"] ?: params["tokens"] ?: params["groups"] ?: ""
+            val type = if (params.containsKey("tokens")) "token" else if (params.containsKey("groups")) "group" else "user"
+            if (params["delete"] == "1") demoAcl.removeAll { it["path"] == params["path"] && it["ugid"] == ug && it["roleid"] == params["roles"] }
+            else demoAcl.add(mutableMapOf("path" to params["path"]!!, "roleid" to params["roles"]!!, "type" to type, "ugid" to ug, "propagate" to (params["propagate"] ?: "1")))
+            JsonNull
+        }
+        p == listOf("roles") -> JsonArray(listOf("Administrator", "NoAccess", "PVEAdmin", "PVEAuditor", "PVEDatastoreUser", "PVEVMAdmin", "PVEVMUser").map { buildJsonObject { put("roleid", it) } })
+        else -> throw PveApiException(501, "Mode démo : /access/${p.joinToString("/")} non simulé.")
+    }
     private val wolMacs = mutableMapOf("pve-beta" to "AA:BB:CC:11:22:33")
     private val fwStore = mutableMapOf<String, MutableList<MutableMap<String, String>>>()
     private val fwOpts = mutableMapOf<String, MutableMap<String, String>>()

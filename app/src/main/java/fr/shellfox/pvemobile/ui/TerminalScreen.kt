@@ -74,9 +74,9 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
     val client = remember(server) { PveClient(server) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val path = if (kind == "lxc") "/nodes/$node/lxc/$vmid" else "/nodes/$node"
+    val path = when (kind) { "lxc" -> "/nodes/$node/lxc/$vmid"; "serial" -> "/nodes/$node/qemu/$vmid"; else -> "/nodes/$node" }
     val title = when (kind) {
-        "lxc" -> tr("Console %s", vmid); "upgrade" -> tr("Mise à jour de %s", node)
+        "lxc" -> tr("Console %s", vmid); "upgrade" -> tr("Mise à jour de %s", node); "serial" -> tr("Console série %s", vmid)
         "appstore" -> tr("Installation : %s", label ?: ""); else -> tr("Shell %s", node)
     }
 
@@ -141,6 +141,7 @@ fun TerminalScreen(serverId: String, node: String, kind: String, vmid: Int, onBa
                 val t = when (kind) {
                     "upgrade" -> client.termProxy(path, "upgrade")
                     "appstore" -> client.termProxy(path, "appstore", cmdOpts)
+                    "serial" -> client.termProxy(path, extra = mapOf("serial" to "serial0"))
                     else -> client.termProxy(path)
                 }
                 socket = client.openTerminal(path, t, object : WebSocketListener() {

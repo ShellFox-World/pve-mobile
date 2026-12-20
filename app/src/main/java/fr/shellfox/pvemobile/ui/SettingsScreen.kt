@@ -94,9 +94,83 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
                 lockMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
+            BackupSection()
             SectionCard(tr("À propos")) {
                 TextButton(onClick = { about = true }) { Text(tr("Version, confidentialité, code source")) }
             }
         }
     }
+}
+
+
+/** Export / import chiffré des serveurs, favoris et actions planifiées. */
+@Composable
+private fun BackupSection() {
+    val ctx = LocalContext.current
+    var exportPw by remember { mutableStateOf<String?>(null) }   // mot de passe choisi, en attente du fichier
+    var askExport by remember { mutableStateOf(false) }
+    var importBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var preview by remember { mutableStateOf<fr.shellfox.pvemobile.data.AppBackup.Payload?>(null) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    val create = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val pw = exportPw; exportPw = null
+        if (uri == null || pw == null) return@rememberLauncherForActivityResult
+        msg = runCatching {
+            ctx.contentResolver.openOutputStream(uri)!!.use { it.write(fr.shellfox.pvemobile.data.AppBackup.export(ctx, pw)) }
+            tr("Sauvegarde enregistrée. Garde le mot de passe : sans lui, le fichier est illisible.")
+        }.getOrElse { tr("Échec : %s", it.message ?: "") }
+    }
+    val open = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importBytes = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }.getOrNull()
+    }
+    SectionCard(tr("Sauvegarde de l'appli")) {
+        Text(tr("Un fichier chiffré avec tes serveurs (jetons compris), favoris et actions planifiées, pour changer de téléphone."), style = MaterialTheme.typography.bodySmall)
+        androidx.compose.foundation.layout.Row {
+            TextButton(onClick = { askExport = true }) { Text(tr("Exporter")) }
+            TextButton(onClick = { open.launch(arrayOf("*/*")) }) { Text(tr("Importer")) }
+        }
+        msg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
+    if (askExport) PasswordAsk(tr("Mot de passe de la sauvegarde"), confirm = true, onDismiss = { askExport = false }) { pw ->
+        askExport = false; exportPw = pw
+        create.launch("pve-mobile-" + java.time.LocalDate.now() + ".pvemobile")
+    }
+    importBytes?.let { bytes ->
+        if (preview == null) PasswordAsk(tr("Mot de passe de la sauvegarde"), confirm = false, onDismiss = { importBytes = null }) { pw ->
+            runCatching { fr.shellfox.pvemobile.data.AppBackup.decrypt(bytes, pw) }
+                .onSuccess { preview = it }.onFailure { msg = it.message; importBytes = null }
+        }
+    }
+    preview?.let { p ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { preview = null; importBytes = null },
+            title = { Text(tr("Importer cette sauvegarde ?")) },
+            text = { Text(tr("%d serveur(s) : %s\n%d favori(s), %d action(s) planifiée(s).\nLes serveurs existants avec le même identifiant seront mis à jour, rien n'est supprimé.",
+                p.servers.size, p.servers.joinToString(", ") { it.label }, p.favorites.size, p.schedules.size)) },
+            confirmButton = { TextButton(onClick = {
+                fr.shellfox.pvemobile.data.AppBackup.apply(ctx, p)
+                msg = tr("Import terminé : %d serveur(s).", p.servers.size); preview = null; importBytes = null
+            }) { Text(tr("Importer")) } },
+            dismissButton = { TextButton(onClick = { preview = null; importBytes = null }) { Text(tr("Annuler")) } },
+        )
+    }
+}
+
+@Composable
+private fun PasswordAsk(title: String, confirm: Boolean, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    var a by remember { mutableStateOf("") }
+    var b by remember { mutableStateOf("") }
+    val ok = a.length >= 8 && (!confirm || a == b)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                PasswordField(a, { a = it }, tr("Mot de passe (8 caractères min.)"))
+                if (confirm) { PasswordField(b, { b = it }, tr("Confirmer")); if (b.isNotEmpty() && a != b) Text(tr("Les mots de passe diffèrent"), color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(enabled = ok, onClick = { onOk(a) }) { Text(tr("Valider")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Annuler")) } },
+    )
 }

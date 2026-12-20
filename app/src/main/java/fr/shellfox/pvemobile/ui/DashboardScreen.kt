@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Computer
@@ -99,6 +100,9 @@ fun DashboardScreen(
     onAppStore: (String) -> Unit = {},
     onCluster: () -> Unit = {},
     onScheduler: () -> Unit = {},
+    onUsers: () -> Unit = {},
+    guestPane: (@Composable (Resource, () -> Unit) -> Unit)? = null,
+    nodePane: (@Composable (String, () -> Unit) -> Unit)? = null,
 ) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
@@ -139,6 +143,7 @@ fun DashboardScreen(
                             androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Alertes instantanées")) }, leadingIcon = { Icon(Icons.Default.NotificationsActive, null) }, onClick = { menu = false; onAlerts() })
                             androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Planificateur")) }, leadingIcon = { Icon(Icons.Default.Schedule, null) }, onClick = { menu = false; onScheduler() })
                             androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Ceph, HA et réplication")) }, leadingIcon = { Icon(Icons.Default.Hub, null) }, onClick = { menu = false; onCluster() })
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Utilisateurs et droits")) }, leadingIcon = { Icon(Icons.Default.Group, null) }, onClick = { menu = false; onUsers() })
                         }
                     },
                 )
@@ -185,14 +190,17 @@ fun DashboardScreen(
             when {
                 err != null && data == null -> ErrorPanel(err, server) { state.refresh() }
                 data == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                else -> when (tab) {
-                    0 -> NodesTab(data.resources, onNode) { target ->
+                else -> TwoPane(
+                    wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840 && tab <= 1 && guestPane != null,
+                    tab = tab, guestPane = guestPane, nodePane = nodePane,
+                ) { openNode, openGuest -> when (tab) {
+                    0 -> NodesTab(data.resources, openNode ?: onNode) { target ->
                         scope.runAction(snackbar, tr("Paquet de réveil envoyé à %s", target), onDone = { state.refresh() }) { client.wakeNode(target) }
                     }
-                    1 -> GuestsTab(serverId, data.resources, onGuest) { action, list -> bulk = action to list }
+                    1 -> GuestsTab(serverId, data.resources, openGuest ?: onGuest) { action, list -> bulk = action to list }
                     2 -> StorageTab(data.resources)
                     else -> TasksList(data.tasks, onTask)
-                }
+                } }
             }
         }
     }
@@ -385,3 +393,33 @@ private val taskNames = mapOf(
 )
 
 fun taskLabel(t: PveTask) = (taskNames[t.type]?.let { tr(it) } ?: t.type) + (if (t.id.isNotBlank()) " ${t.id}" else "")
+
+
+/**
+ * Sur grand écran (tablette, paysage) : liste à gauche, fiche à droite. Sinon, la liste seule
+ * (les clics ouvrent alors la fiche en plein écran).
+ */
+@Composable
+private fun TwoPane(
+    wide: Boolean, tab: Int,
+    guestPane: (@Composable (Resource, () -> Unit) -> Unit)?,
+    nodePane: (@Composable (String, () -> Unit) -> Unit)?,
+    list: @Composable (openNode: ((String) -> Unit)?, openGuest: ((Resource) -> Unit)?) -> Unit,
+) {
+    var node by rememberSaveable { mutableStateOf<String?>(null) }
+    var guest by remember { mutableStateOf<Resource?>(null) }
+    if (!wide) { list(null, null); return }
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(0.42f).fillMaxSize()) { list({ node = it }, { guest = it }) }
+        androidx.compose.material3.VerticalDivider()
+        Box(Modifier.weight(0.58f).fillMaxSize()) {
+            val g = guest; val n = node
+            when {
+                tab == 1 && g != null && guestPane != null -> androidx.compose.runtime.key(g.id) { guestPane(g) { guest = null } }
+                tab == 0 && n != null && nodePane != null -> androidx.compose.runtime.key(n) { nodePane(n) { node = null } }
+                else -> Text(if (tab == 0) tr("Choisis un nœud à gauche") else tr("Choisis un invité à gauche"),
+                    Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}

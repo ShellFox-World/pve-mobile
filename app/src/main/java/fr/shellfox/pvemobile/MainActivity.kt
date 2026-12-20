@@ -79,7 +79,9 @@ fun AppNav() {
         nav.popBackStack("servers", inclusive = false)
         nav.navigate("server/$sid")
         val vmid = u.getQueryParameter("vmid"); val node = u.getQueryParameter("node"); val type = u.getQueryParameter("type")
-        if (vmid != null && node != null && type != null) nav.navigate("guest/$sid/${enc(node)}/$type/$vmid")
+        val task = u.getQueryParameter("task")
+        if (task != null && node != null) nav.navigate("task/$sid/${enc(node)}/${enc(task)}")
+        else if (vmid != null && node != null && type != null) nav.navigate("guest/$sid/${enc(node)}/$type/$vmid")
     }
 
     NavHost(nav, startDestination = "servers") {
@@ -89,10 +91,18 @@ fun AppNav() {
                 onEdit = { id -> nav.navigate(if (id == null) "edit" else "edit?id=$id") },
                 onSettings = { nav.navigate("settings") },
                 onSearch = { nav.navigate("search") },
+                onHealth = { nav.navigate("health") },
                 onQr = { link -> fr.shellfox.pvemobile.data.QrLink.pending.value = null; nav.navigate("edit?qr=${enc(link)}") },
             )
         }
         composable("settings") { SettingsScreen(onBack = back) }
+        composable("health") {
+            fr.shellfox.pvemobile.ui.HealthScreen(
+                onBack = back,
+                onNode = { sid, n -> nav.navigate("node/$sid/${enc(n)}") },
+                onTask = { sid, n, upid -> nav.navigate("task/$sid/${enc(n)}/${enc(upid)}") },
+            )
+        }
         composable("search") {
             fr.shellfox.pvemobile.ui.SearchScreen(
                 onBack = back,
@@ -114,7 +124,8 @@ fun AppNav() {
             val sid = e.arguments!!.getString("sid")!!
             val ctx = LocalContext.current
             val isPbs = androidx.compose.runtime.remember(sid) { fr.shellfox.pvemobile.data.ServerStore.get(ctx).get(sid)?.isPbs == true }
-            if (isPbs) fr.shellfox.pvemobile.ui.PbsScreen(sid, onBack = back, onTask = { t -> nav.navigate("task/$sid/localhost/${enc(t.upid)}") })
+            if (isPbs) fr.shellfox.pvemobile.ui.PbsScreen(sid, onBack = back, onTask = { t -> nav.navigate("task/$sid/localhost/${enc(t.upid)}") },
+                onGroup = { store, type, id -> nav.navigate("pbsgroup/$sid/${enc(store)}/${enc(type)}/${enc(id)}") })
             else DashboardScreen(
                 serverId = sid,
                 onBack = back,
@@ -125,23 +136,15 @@ fun AppNav() {
                 onAppStore = { node -> nav.navigate("appstore/$sid/${enc(node)}") },
                 onCluster = { nav.navigate("cluster/$sid") },
                 onScheduler = { nav.navigate("scheduler/$sid") },
+                onUsers = { nav.navigate("users/$sid") },
+                guestPane = { g, close -> GuestRoute(nav, sid, g.node, g.guestType, g.vmid, close) },
+                nodePane = { n, close -> NodeRoute(nav, sid, n, close) },
             )
         }
         composable("node/{sid}/{node}") { e ->
             val sid = e.arguments!!.getString("sid")!!
             val node = e.arguments!!.getString("node")!!
-            NodeScreen(
-                serverId = sid, node = node, onBack = back,
-                onGuest = { g -> nav.navigate("guest/$sid/${enc(g.node)}/${g.type}/${g.vmid}") },
-                onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
-                onShell = { nav.navigate("console/$sid/${enc(node)}/shell/0") },
-                onUpgrade = { nav.navigate("console/$sid/${enc(node)}/upgrade/0") },
-                onAppStore = { nav.navigate("appstore/$sid/${enc(node)}") },
-                onDisks = { nav.navigate("disks/$sid/${enc(node)}") },
-                onLog = { nav.navigate("log/$sid/${enc(node)}") },
-                onStorage = { nav.navigate("storage/$sid/${enc(node)}") },
-                onFirewall = { nav.navigate("firewall/$sid?base=${enc("/nodes/$node")}&label=${enc(node)}") },
-            )
+            NodeRoute(nav, sid, node, back)
         }
         composable("storage/{sid}/{node}") { e ->
             val sid = e.arguments!!.getString("sid")!!
@@ -157,6 +160,11 @@ fun AppNav() {
         }
         composable("disks/{sid}/{node}") { e -> fr.shellfox.pvemobile.ui.DisksScreen(e.arguments!!.getString("sid")!!, e.arguments!!.getString("node")!!, onBack = back) }
         composable("log/{sid}/{node}") { e -> fr.shellfox.pvemobile.ui.LogScreen(e.arguments!!.getString("sid")!!, e.arguments!!.getString("node")!!, onBack = back) }
+        composable("pbsgroup/{sid}/{store}/{type}/{id}") { e ->
+            val a = e.arguments!!
+            fr.shellfox.pvemobile.ui.PbsGroupScreen(a.getString("sid")!!, a.getString("store")!!, a.getString("type")!!, a.getString("id")!!, onBack = back)
+        }
+        composable("users/{sid}") { e -> fr.shellfox.pvemobile.ui.UsersScreen(e.arguments!!.getString("sid")!!, onBack = back) }
         composable("cluster/{sid}") { e -> fr.shellfox.pvemobile.ui.ClusterScreen(e.arguments!!.getString("sid")!!, onBack = back) }
         composable("scheduler/{sid}") { e -> fr.shellfox.pvemobile.ui.SchedulerScreen(e.arguments!!.getString("sid")!!, onBack = back) }
         composable("appstore/{sid}/{node}") { e ->
@@ -175,12 +183,7 @@ fun AppNav() {
             val node = a.getString("node")!!
             val type = GuestType.of(a.getString("type"))
             val vmid = a.getInt("vmid")
-            GuestScreen(
-                serverId = sid, node = node, type = type, vmid = vmid, onBack = back,
-                onConsole = { nav.navigate("console/$sid/${enc(node)}/${if (type == GuestType.LXC) "lxc" else "kvm"}/$vmid") },
-                onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
-                onFirewall = { nav.navigate("firewall/$sid?base=${enc("/nodes/$node/${type.api}/$vmid")}&label=${enc("$vmid")}") },
-            )
+            GuestRoute(nav, sid, node, type, vmid, back)
         }
         composable("task/{sid}/{node}/{upid}") { e ->
             val a = e.arguments!!
@@ -201,4 +204,34 @@ fun AppNav() {
                 cmdOpts = a.getString("opts")?.let(::decodeOpts), label = a.getString("label"))
         }
     }
+}
+
+
+/** Écran d'un nœud avec ses liens de navigation (plein écran ou panneau de droite sur tablette). */
+@Composable
+private fun NodeRoute(nav: androidx.navigation.NavHostController, sid: String, node: String, back: () -> Unit) {
+    NodeScreen(
+        serverId = sid, node = node, onBack = back,
+        onGuest = { g -> nav.navigate("guest/$sid/${enc(g.node)}/${g.type}/${g.vmid}") },
+        onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
+        onShell = { nav.navigate("console/$sid/${enc(node)}/shell/0") },
+        onUpgrade = { nav.navigate("console/$sid/${enc(node)}/upgrade/0") },
+        onAppStore = { nav.navigate("appstore/$sid/${enc(node)}") },
+        onDisks = { nav.navigate("disks/$sid/${enc(node)}") },
+        onLog = { nav.navigate("log/$sid/${enc(node)}") },
+        onStorage = { nav.navigate("storage/$sid/${enc(node)}") },
+        onFirewall = { nav.navigate("firewall/$sid?base=${enc("/nodes/$node")}&label=${enc(node)}") },
+    )
+}
+
+/** Écran d'un invité avec ses liens de navigation. */
+@Composable
+private fun GuestRoute(nav: androidx.navigation.NavHostController, sid: String, node: String, type: GuestType, vmid: Int, back: () -> Unit) {
+    GuestScreen(
+        serverId = sid, node = node, type = type, vmid = vmid, onBack = back,
+        onConsole = { nav.navigate("console/$sid/${enc(node)}/${if (type == GuestType.LXC) "lxc" else "kvm"}/$vmid") },
+        onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
+        onFirewall = { nav.navigate("firewall/$sid?base=${enc("/nodes/$node/${type.api}/$vmid")}&label=${enc("$vmid")}") },
+        onSerial = { nav.navigate("console/$sid/${enc(node)}/serial/$vmid") },
+    )
 }

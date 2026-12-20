@@ -96,6 +96,17 @@ Chaque tag `v*` publie l'APK dans les Releases.
 
 [GPL-3.0](LICENSE) © ShellFox
 
+### Nouveautés 1.6
+
+- **Santé de l'infrastructure** : un écran qui liste tout ce qui cloche sur tous les serveurs (nœuds, disques, pools ZFS, tâches ratées, stockages pleins, HA, certificats, mises à jour).
+- **Utilisateurs et droits** : comptes, jetons API (création avec QR code d'ajout, lecture seule en un clic), permissions.
+- **Console série** des VM (terminal texte natif via serial0).
+- **Certificat, abonnement et dépôts** par nœud, alerte 30 jours avant l'expiration du certificat.
+- **PBS avancé** : sauvegardes d'un groupe, protection, notes, suppression, vérification et élagage avec simulation.
+- **Mode tablette** : liste à gauche, fiche à droite sur grand écran.
+- **Sauvegarde de l'appli** : export/import chiffré (AES-256-GCM, PBKDF2) des serveurs, favoris et actions planifiées.
+- **Notifications actionnables** : « Journal », « Réessayer » une sauvegarde ratée (même commande vzdump), « Réveiller » un nœud.
+
 ### Nouveautés 1.5
 
 - **Recherche globale** sur tous les serveurs : nom, ID, #tag, nœud, et IP des invités allumés.

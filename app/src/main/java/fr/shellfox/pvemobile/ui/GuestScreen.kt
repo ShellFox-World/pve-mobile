@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import fr.shellfox.pvemobile.api.BackupFile
 import fr.shellfox.pvemobile.api.GuestType
 import fr.shellfox.pvemobile.api.PveClient
+import fr.shellfox.pvemobile.api.updateConfig
 import fr.shellfox.pvemobile.api.PveTask
 import fr.shellfox.pvemobile.api.Snapshot
 import fr.shellfox.pvemobile.api.StorageInfo
@@ -101,6 +102,7 @@ fun GuestScreen(
     onConsole: () -> Unit,
     onTask: (PveTask) -> Unit,
     onFirewall: () -> Unit = {},
+    onSerial: () -> Unit = {},
 ) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
@@ -126,6 +128,7 @@ fun GuestScreen(
     var cloneDialog by remember { mutableStateOf(false) }
     var hwDialog by remember { mutableStateOf(false) }
     var tagsDialog by remember { mutableStateOf(false) }
+    var serialHelp by remember { mutableStateOf(false) }
     var restoreOf by remember { mutableStateOf<fr.shellfox.pvemobile.api.BackupFile?>(null) }
     var migrateDialog by remember { mutableStateOf(false) }
     var snapAction by remember { mutableStateOf<Pair<String, Snapshot>?>(null) }
@@ -210,6 +213,9 @@ fun GuestScreen(
                                     ActionChip(tr("Arrêt forcé"), Icons.Default.Stop, Red) { ask("stop", tr("Arrêt forcé de %s ?", name), tr("Équivaut à débrancher la prise : risque de perte de données."), true) }
                                 }
                                 ActionChip("Console", Icons.Default.Terminal, null, onConsole)
+                                if (type == GuestType.QEMU) ActionChip(tr("Console série"), Icons.Default.Terminal, null) {
+                                    if (data.config.str("serial0") != null) onSerial() else serialHelp = true
+                                }
                                 ActionChip("Snapshot", Icons.Default.CameraAlt, null) { snapDialog = true }
                                 ActionChip(tr("Sauvegarder"), Icons.Default.Backup, null) { backupDialog = true }
                                 ActionChip(tr("Cloner"), Icons.Default.ContentCopy, null) { cloneDialog = true }
@@ -308,6 +314,15 @@ fun GuestScreen(
         )
     }
 
+    if (serialHelp) {
+        ConfirmDialog(
+            title = tr("Ajouter un port série ?"),
+            text = tr("La console série est un terminal texte, plus fluide que l'écran VNC sur un téléphone. Il faut un port série sur la VM (serial0 = socket, ajouté au prochain démarrage) et, dans un Linux, activer la console dessus : ajoute console=ttyS0 aux options du noyau, ou lance « systemctl enable --now serial-getty@ttyS0 »."),
+            confirm = tr("Ajouter serial0"),
+            onConfirm = { scope.runAction(snackbar, tr("Port série ajouté : redémarre la VM"), onDone = { state.refresh() }) { client.updateConfig(node, type, vmid, mapOf("serial0" to "socket")) } },
+            onDismiss = { serialHelp = false },
+        )
+    }
     if (tagsDialog) {
         val cfg = state.data?.config
         val known = remember { mutableStateOf(emptyList<String>()) }

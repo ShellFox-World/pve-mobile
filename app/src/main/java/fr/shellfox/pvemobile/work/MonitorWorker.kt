@@ -22,6 +22,8 @@ import androidx.work.WorkerParameters
 import fr.shellfox.pvemobile.MainActivity
 import fr.shellfox.pvemobile.R
 import fr.shellfox.pvemobile.api.PveClient
+import fr.shellfox.pvemobile.api.lng
+import fr.shellfox.pvemobile.api.certificates
 import fr.shellfox.pvemobile.data.AuthMode
 import fr.shellfox.pvemobile.data.ServerStore
 import java.util.concurrent.TimeUnit
@@ -61,6 +63,7 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 continue
             }
 
+            val canWake = nodes.any { it.isRunning }
             for (n in nodes) {
                 val k = "node_${server.id}_${n.name}"
                 val wasDown = prefs.getBoolean(k, false)
@@ -70,6 +73,8 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                         (server.id + n.name).hashCode(),
                         if (down) tr("Nœud %s hors ligne", n.name) else tr("Nœud %s de retour", n.name),
                         server.label,
+                        open = fr.shellfox.pvemobile.Shortcuts.openUri(server.id),
+                        actions = if (down && canWake) listOf(NotifAction.Broadcast(tr("Réveiller"), "wake", server.id, n.name)) else emptyList(),
                     )
                     prefs.edit().putBoolean(k, down).apply()
                 }
@@ -80,8 +85,29 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 ?.take(5)
                 ?.forEach { t ->
                     val what = if (t.type == "vzdump") tr("Sauvegarde en échec") else tr("Tâche en échec : %s", t.type)
-                    notify(t.upid.hashCode(), "$what ${t.id}".trim(), "${server.label} / ${t.node} — ${t.status}")
+                    val taskUri = android.net.Uri.parse("pvemobile://open").buildUpon()
+                        .appendQueryParameter("sid", server.id).appendQueryParameter("node", t.node).appendQueryParameter("task", t.upid).build()
+                    val acts = buildList {
+                        add(NotifAction.Open(tr("Journal"), taskUri))
+                        if (t.type == "vzdump") add(NotifAction.Broadcast(tr("Réessayer"), "retry", server.id, t.node, t.upid))
+                    }
+                    notify(t.upid.hashCode(), "$what ${t.id}".trim(), "${server.label} / ${t.node} — ${t.status}", taskUri, acts)
                 }
+
+            // Certificats : une alerte par certificat quand il expire dans moins de 30 jours.
+            if (prefs.getLong("certcheck_${server.id}", 0) < now - 86400) {
+                prefs.edit().putLong("certcheck_${server.id}", now).apply()
+                nodes.filter { it.isRunning }.forEach { n ->
+                    val c = runCatching { fr.shellfox.pvemobile.api.servedCert(client.certificates(n.name)) }.getOrNull() ?: return@forEach
+                    val end = c.lng("notafter"); val days = (end - now) / 86400
+                    val k = "cert_${server.id}_${n.name}_$end"
+                    if (end > 0 && days < 30 && !prefs.getBoolean(k, false)) {
+                        notify(k.hashCode(), if (days < 0) tr("Certificat expiré sur %s", n.name) else tr("Certificat de %s : expire dans %d jours", n.name, days),
+                            server.label, fr.shellfox.pvemobile.Shortcuts.openUri(server.id))
+                        prefs.edit().putBoolean(k, true).apply()
+                    }
+                }
+            }
 
             prefs.edit().putLong(keyLast, now).apply()
         }
@@ -89,13 +115,14 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         return Result.success()
     }
 
-    private fun notify(id: Int, title: String, text: String?) {
+    private fun notify(id: Int, title: String, text: String?, open: android.net.Uri? = null, actions: List<NotifAction> = emptyList()) {
         val ctx = applicationContext
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val pi = PendingIntent.getActivity(
-            ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ctx, id, Intent(Intent.ACTION_VIEW, open, ctx, MainActivity::class.java).apply { if (open == null) data = null },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = NotificationCompat.Builder(ctx, CHANNEL)
+        val b = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_fg)
             .setContentTitle(title)
             .setContentText(text)
@@ -103,8 +130,8 @@ class MonitorWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .build()
-        NotificationManagerCompat.from(ctx).notify(id, n)
+        actions.forEachIndexed { i, a -> b.addAction(0, a.label, a.pending(ctx, id * 10 + i, id)) }
+        NotificationManagerCompat.from(ctx).notify(id, b.build())
     }
 
     companion object {
