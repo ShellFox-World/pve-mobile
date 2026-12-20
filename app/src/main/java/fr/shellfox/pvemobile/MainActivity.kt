@@ -96,6 +96,8 @@ fun AppNav() {
                 onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
                 onAlerts = { nav.navigate("alerts/$sid") },
                 onAppStore = { node -> nav.navigate("appstore/$sid/${enc(node)}") },
+                onCluster = { nav.navigate("cluster/$sid") },
+                onScheduler = { nav.navigate("scheduler/$sid") },
             )
         }
         composable("node/{sid}/{node}") { e ->
@@ -108,8 +110,24 @@ fun AppNav() {
                 onShell = { nav.navigate("console/$sid/${enc(node)}/shell/0") },
                 onUpgrade = { nav.navigate("console/$sid/${enc(node)}/upgrade/0") },
                 onAppStore = { nav.navigate("appstore/$sid/${enc(node)}") },
+                onStorage = { nav.navigate("storage/$sid/${enc(node)}") },
+                onFirewall = { nav.navigate("firewall/$sid?base=${enc("/nodes/$node")}&label=${enc(node)}") },
             )
         }
+        composable("storage/{sid}/{node}") { e ->
+            val sid = e.arguments!!.getString("sid")!!
+            val node = e.arguments!!.getString("node")!!
+            fr.shellfox.pvemobile.ui.StorageScreen(sid, node, onBack = back) { upid -> nav.navigate("task/$sid/${enc(node)}/${enc(upid)}") }
+        }
+        composable(
+            "firewall/{sid}?base={base}&label={label}",
+            arguments = listOf(navArgument("base") { type = NavType.StringType }, navArgument("label") { type = NavType.StringType }),
+        ) { e ->
+            val a = e.arguments!!
+            fr.shellfox.pvemobile.ui.FirewallScreen(a.getString("sid")!!, a.getString("base")!!, a.getString("label")!!, onBack = back)
+        }
+        composable("cluster/{sid}") { e -> fr.shellfox.pvemobile.ui.ClusterScreen(e.arguments!!.getString("sid")!!, onBack = back) }
+        composable("scheduler/{sid}") { e -> fr.shellfox.pvemobile.ui.SchedulerScreen(e.arguments!!.getString("sid")!!, onBack = back) }
         composable("appstore/{sid}/{node}") { e ->
             val sid = e.arguments!!.getString("sid")!!
             val node = e.arguments!!.getString("node")!!
@@ -130,6 +148,7 @@ fun AppNav() {
                 serverId = sid, node = node, type = type, vmid = vmid, onBack = back,
                 onConsole = { nav.navigate("console/$sid/${enc(node)}/${if (type == GuestType.LXC) "lxc" else "kvm"}/$vmid") },
                 onTask = { t -> nav.navigate("task/$sid/${enc(t.node)}/${enc(t.upid)}") },
+                onFirewall = { nav.navigate("firewall/$sid?base=${enc("/nodes/$node/${type.api}/$vmid")}&label=${enc("$vmid")}") },
             )
         }
         composable("task/{sid}/{node}/{upid}") { e ->

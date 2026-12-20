@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -89,9 +91,21 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
         b.appendQueryParameter("cmd", "").build().toString()
     }
 
+    var showKeys by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(false) }
+    val activity = LocalContext.current.let { c ->
+        var x = c; while (x is android.content.ContextWrapper && x !is android.app.Activity) x = x.baseContext; x as? android.app.Activity
+    }
+    DisposableEffect(fullscreen) {
+        activity?.requestedOrientation = if (fullscreen) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+    androidx.activity.compose.BackHandler(enabled = fullscreen) { fullscreen = false }
+
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (!fullscreen) TopAppBar(
                 title = {
                     Column {
                         Text(title)
@@ -114,7 +128,13 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
-                actions = { IconButton(onClick = { webView?.reload() }) { Icon(Icons.Default.Refresh, tr("Recharger")) } },
+                actions = {
+                    if (kind == "kvm") {
+                        IconButton(onClick = { showKeys = !showKeys }) { Icon(Icons.Default.Keyboard, tr("Clavier")) }
+                        IconButton(onClick = { fullscreen = true }) { Icon(Icons.Default.Fullscreen, tr("Plein écran paysage")) }
+                    }
+                    IconButton(onClick = { webView?.reload() }) { Icon(Icons.Default.Refresh, tr("Recharger")) }
+                },
             )
         },
     ) { pad ->
@@ -127,7 +147,7 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                 Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
                     webError?.let { Text(it, color = Red, modifier = Modifier.padding(12.dp)) }
                     AndroidView(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                         factory = {
                             CookieManager.getInstance().apply {
                                 setAcceptCookie(true)
@@ -198,6 +218,7 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                             }
                         },
                     )
+                    if (kind == "kvm" && showKeys) VncKeyBar(webView)
                 }
             }
             askPassword -> Column(

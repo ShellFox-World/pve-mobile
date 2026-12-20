@@ -86,3 +86,37 @@ class DemoLot3Test {
         assertNull(c.ntfyTarget())
     }
 }
+
+class DemoLot4Test {
+    private val c = PveClient(ServerConfig.demo())
+
+    @Test fun materielRestaurationVm() = runBlocking {
+        val g = c.resources().first { it.type == "qemu" && !it.template }
+        c.updateConfig(g.node, GuestType.QEMU, g.vmid, mapOf("cores" to "6", "net0" to "virtio,bridge=vmbr1,tag=30"))
+        val cfg = c.guestConfig(g.node, GuestType.QEMU, g.vmid)
+        assertEquals("6", cfg.str("cores")); assertEquals("virtio,bridge=vmbr1,tag=30", cfg.str("net0"))
+        c.resizeDisk(g.node, GuestType.QEMU, g.vmid, "scsi0", "+8G")
+        val id = c.nextId()
+        c.restoreBackup(g.node, GuestType.QEMU, id, "pbs-backup:backup/vm/${g.vmid}/x", null, force = false, unique = true, start = false)
+        assertTrue(c.resources().any { it.vmid == id })
+        val id2 = c.nextId()
+        c.createVm(g.node, mapOf("vmid" to "$id2", "name" to "nouvelle", "cores" to "2", "memory" to "2048", "scsi0" to "local-lvm:32,iothread=1"))
+        assertTrue(c.resources().any { it.vmid == id2 && it.name == "nouvelle" })
+    }
+
+    @Test fun pareFeuEtCluster() = runBlocking {
+        val base = "/nodes/pve-alpha/qemu/101"
+        val n = c.fwRules(base).size
+        c.fwAddRule(base, mapOf("type" to "in", "action" to "ACCEPT", "proto" to "tcp", "dport" to "443", "enable" to "1"))
+        assertEquals(n + 1, c.fwRules(base).size)
+        c.fwToggleRule(base, 0, false); assertEquals(false, c.fwRules(base)[0].enabled)
+        c.fwDeleteRule(base, 0); assertEquals(n, c.fwRules(base).size)
+        c.fwSetOption(base, "enable", "1"); assertEquals("1", c.fwOptions(base).str("enable"))
+        assertTrue(c.networkIfaces("pve-alpha").any { it.str("iface") == "vmbr0" })
+        assertTrue(c.storageContent("pve-alpha", "local", "iso").isNotEmpty())
+        assertTrue(c.haStatus().any { it.str("type") == "service" })
+        assertEquals(1, c.replicationJobs().size)
+        c.setBackupJobEnabled("backup-demo-1", false); assertEquals("0", c.backupJobs()[0].str("enabled"))
+        assertTrue(runCatching { c.cephStatus() }.isFailure)
+    }
+}

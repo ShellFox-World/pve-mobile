@@ -21,6 +21,9 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MoveUp
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -96,6 +99,7 @@ fun GuestScreen(
     onBack: () -> Unit,
     onConsole: () -> Unit,
     onTask: (PveTask) -> Unit,
+    onFirewall: () -> Unit = {},
 ) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
@@ -119,6 +123,8 @@ fun GuestScreen(
     var snapDialog by remember { mutableStateOf(false) }
     var backupDialog by remember { mutableStateOf(false) }
     var cloneDialog by remember { mutableStateOf(false) }
+    var hwDialog by remember { mutableStateOf(false) }
+    var restoreOf by remember { mutableStateOf<fr.shellfox.pvemobile.api.BackupFile?>(null) }
     var migrateDialog by remember { mutableStateOf(false) }
     var snapAction by remember { mutableStateOf<Pair<String, Snapshot>?>(null) }
 
@@ -206,6 +212,8 @@ fun GuestScreen(
                                 ActionChip(tr("Sauvegarder"), Icons.Default.Backup, null) { backupDialog = true }
                                 ActionChip(tr("Cloner"), Icons.Default.ContentCopy, null) { cloneDialog = true }
                                 ActionChip(tr("Migrer"), Icons.Default.MoveUp, null) { migrateDialog = true }
+                                ActionChip(tr("Matériel"), Icons.Default.Memory, null) { hwDialog = true }
+                                ActionChip(tr("Pare-feu"), Icons.Default.Shield, null, onFirewall)
                             }
                         }
                     }
@@ -226,9 +234,12 @@ fun GuestScreen(
 
                     item { SectionCard(tr("Sauvegardes (%d)", data.backups.size)) { if (data.backups.isEmpty()) Text(tr("Aucune sauvegarde trouvée sur les stockages actifs du nœud"), style = MaterialTheme.typography.bodySmall) } }
                     items(data.backups, key = { "b-" + it.volid }) { b ->
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            Text(date(b.ctime) + " · " + bytes(b.size), style = MaterialTheme.typography.bodyLarge)
-                            Text(b.storage + (if (b.notes.isNotBlank()) " · ${b.notes}" else ""), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(date(b.ctime) + " · " + bytes(b.size), style = MaterialTheme.typography.bodyLarge)
+                                Text(b.storage + (if (b.notes.isNotBlank()) " · ${b.notes}" else ""), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { restoreOf = b }) { Icon(Icons.Default.SettingsBackupRestore, tr("Restaurer cette sauvegarde")) }
                         }
                     }
 
@@ -292,6 +303,20 @@ fun GuestScreen(
         )
     }
 
+    if (hwDialog) {
+        val running = state.data?.status?.str("status") == "running"
+        HardwareDialog(client, node, type, vmid, name, running, onDismiss = { hwDialog = false }) { job ->
+            hwDialog = false
+            scope.runAction(snackbar, tr("Matériel mis à jour"), onDone = { state.refresh() }) { job() }
+        }
+    }
+    restoreOf?.let { b ->
+        val running = state.data?.status?.str("status") == "running"
+        RestoreDialog(client, node, type, vmid, name, running, b, onDismiss = { restoreOf = null }) { job ->
+            restoreOf = null
+            scope.runAction(snackbar, tr("Restauration lancée — suis-la dans les tâches"), onDone = { state.refresh() }) { job() }
+        }
+    }
     if (cloneDialog) {
         val isTemplate = state.data?.config?.str("template") == "1"
         CloneDialog(client, node, type, vmid, name, isTemplate, onDismiss = { cloneDialog = false }) { job ->

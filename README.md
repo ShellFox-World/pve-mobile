@@ -96,6 +96,17 @@ Chaque tag `v*` publie l'APK dans les Releases.
 
 [GPL-3.0](LICENSE) © ShellFox
 
+### Nouveautés 1.4
+
+- **Console VM au tactile** : barre de touches (Ctrl, Alt, Échap, Tab, flèches, F1-F12, Ctrl+Alt+Suppr), champ de saisie, plein écran paysage. Le flux VNC passe par l'appli (certificat épinglé).
+- **Matériel** : cœurs, sockets, RAM, swap, démarrage auto, agent QEMU, agrandissement des disques, pont/VLAN/pare-feu des cartes réseau.
+- **Restauration** d'une sauvegarde vzdump ou PBS, sur place ou vers un nouvel ID.
+- **Pare-feu** du nœud et des invités : activation, règles (ajout, activation, suppression).
+- **Nouvelle VM** depuis une ISO (Linux, Windows 11 avec UEFI/TPM, autre).
+- **Stockage et réseau** : contenu des stockages, téléchargement d'ISO ou de modèle CT par URL, modèles CT officiels, interfaces réseau.
+- **Ceph, HA et réplication** : santé Ceph, OSD, ressources HA, réplication avec « répliquer maintenant ».
+- **Planificateur** : démarrer/éteindre/redémarrer/snapshotter à heure fixe (depuis le téléphone), tâches de sauvegarde du serveur et invités jamais sauvegardés.
+
 ### Nouveautés 1.3
 
 - **App Store dans l'appli** : le catalogue de l'addon [pve-appstore](https://github.com/ShellFox-World/pve-appstore) (800+ applis), recherche, catégories, installation rapide ou en mode avancé (terminal).

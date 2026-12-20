@@ -18,6 +18,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Computer
@@ -85,6 +88,8 @@ fun DashboardScreen(
     onTask: (PveTask) -> Unit,
     onAlerts: () -> Unit = {},
     onAppStore: (String) -> Unit = {},
+    onCluster: () -> Unit = {},
+    onScheduler: () -> Unit = {},
 ) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
@@ -110,7 +115,13 @@ fun DashboardScreen(
                     actions = {
                         val firstNode = state.data?.resources?.filter { it.type == "node" && it.isRunning }?.map { it.node }?.sorted()?.firstOrNull()
                         if (firstNode != null) IconButton(onClick = { onAppStore(firstNode) }) { Icon(Icons.Default.Storefront, "App Store") }
-                        IconButton(onClick = onAlerts) { Icon(Icons.Default.NotificationsActive, tr("Alertes instantanées")) }
+                        var menu by remember { mutableStateOf(false) }
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, tr("Plus")) }
+                        androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Alertes instantanées")) }, leadingIcon = { Icon(Icons.Default.NotificationsActive, null) }, onClick = { menu = false; onAlerts() })
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Planificateur")) }, leadingIcon = { Icon(Icons.Default.Schedule, null) }, onClick = { menu = false; onScheduler() })
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Ceph, HA et réplication")) }, leadingIcon = { Icon(Icons.Default.Hub, null) }, onClick = { menu = false; onCluster() })
+                        }
                     },
                 )
                 PrimaryTabRow(selectedTabIndex = tab) {

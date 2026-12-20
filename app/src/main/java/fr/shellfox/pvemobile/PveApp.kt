@@ -9,5 +9,6 @@ class PveApp : Application() {
         MonitorWorker.createChannel(this)
         fr.shellfox.pvemobile.data.AppPrefs.get(this) // applique la langue choisie (aussi pour le widget et les alertes)
         MonitorWorker.schedule(this)
+        fr.shellfox.pvemobile.work.ScheduleStore.planAll(this)
     }
 }

@@ -112,7 +112,45 @@ object DemoBackend {
             path == "/cluster/tasks" -> JsonArray(tasks.take(50).map(::taskJson))
             p.size >= 3 && p[0] == "cluster" && p[1] == "notifications" -> notif(method, p.drop(2), params)
             path == "/cluster/nextid" -> JsonPrimitive("${(guests.filter { it.vmid < 9000 }.maxOf { it.vmid }) + 1}")
-            p.size == 3 && p[2] == "lxc" && method == "POST" -> createCt(p[1], params)
+            p.size == 3 && p[2] == "lxc" && method == "POST" ->
+                if (params["restore"] == "1") restore(p[1], "lxc", params) else createCt(p[1], params)
+            p.size == 3 && p[2] == "qemu" && method == "POST" ->
+                if (params["archive"] != null) restore(p[1], "qemu", params) else createVm(p[1], params)
+            p.contains("firewall") -> firewall(method, p.subList(0, p.indexOf("firewall")).joinToString("/"), p.drop(p.indexOf("firewall") + 1), params)
+            path == "/cluster/ceph/status" -> throw PveApiException(500, "binary not installed: /usr/bin/ceph-mon")
+            path == "/cluster/ha/status/current" -> buildJsonArray {
+                add(buildJsonObject { put("id", "quorum"); put("type", "quorum"); put("status", "OK") })
+                add(buildJsonObject { put("id", "master"); put("type", "master"); put("status", "pve-alpha (active, ${now()})"); put("node", "pve-alpha") })
+                listOf("pve-alpha", "pve-beta").forEach { n -> add(buildJsonObject { put("id", "lrm:$n"); put("type", "lrm"); put("node", n); put("status", "active") }) }
+                add(buildJsonObject { put("id", "service:vm:101"); put("type", "service"); put("sid", "vm:101"); put("node", "pve-alpha"); put("state", "started"); put("status", "started") })
+            }
+            path == "/cluster/replication" -> buildJsonArray {
+                add(buildJsonObject { put("id", "101-0"); put("guest", 101); put("target", "pve-beta"); put("schedule", "*/15"); put("source", "pve-alpha"); put("type", "local") })
+            }
+            p.size == 3 && p[0] == "nodes" && p[2] == "replication" -> buildJsonArray {
+                if (p[1] == "pve-alpha") add(buildJsonObject {
+                    put("id", "101-0"); put("guest", 101); put("source", "pve-alpha"); put("last_sync", now() - 420); put("next_sync", now() + 480)
+                    put("fail_count", 0); put("duration", 3.2)
+                })
+            }
+            p.size == 5 && p[2] == "replication" && p[4] == "schedule_now" -> JsonPrimitive("ok")
+            path == "/cluster/backup" && method == "GET" -> buildJsonArray {
+                add(buildJsonObject {
+                    put("id", "backup-demo-1"); put("schedule", "sun 01:00"); put("all", 1); put("storage", "pbs-backup"); put("mode", "snapshot")
+                    put("enabled", if (backupJobOn) "1" else "0"); put("next-run", now() + 3 * 86400); put("comment", "Sauvegarde hebdo")
+                })
+            }
+            p.size == 3 && p[0] == "cluster" && p[1] == "backup" && method == "PUT" -> { backupJobOn = params["enabled"] != "0"; JsonNull }
+            path == "/cluster/backup-info/not-backed-up" -> buildJsonArray { add(buildJsonObject { put("vmid", 205); put("name", "test-k3s"); put("type", "qemu") }) }
+            p.size == 3 && p[2] == "aplinfo" ->
+                if (method == "GET") buildJsonArray {
+                    listOf("debian-13-standard_13.1-2_amd64.tar.zst" to "Debian 13 (Trixie)", "ubuntu-24.04-standard_24.04-2_amd64.tar.zst" to "Ubuntu 24.04 LTS",
+                        "alpine-3.22-default_20250617_amd64.tar.xz" to "Alpine Linux 3.22", "rockylinux-9-default_20240912_amd64.tar.xz" to "Rocky Linux 9").forEach { (t, h) ->
+                        add(buildJsonObject { put("template", t); put("headline", h); put("section", "system"); put("type", "lxc"); put("os", t.substringBefore('-')) })
+                    }
+                } else JsonPrimitive(addTask(p[1], "download", params["template"] ?: ""))
+            p.size == 5 && p[2] == "storage" && p[4] == "download-url" -> JsonPrimitive(addTask(p[1], "download", params["filename"] ?: ""))
+            p.size == 6 && p[2] == "storage" && p[4] == "content" && method == "DELETE" -> JsonPrimitive(addTask(p[1], "imgdel", p[5]))
             p.size == 3 && p[0] == "nodes" && p[2] == "status" ->
                 if (method == "GET") nodeStatus(p[1]) else JsonPrimitive(addTask(p[1], params["command"] ?: "reboot", ""))
             p.lastOrNull() == "rrddata" -> rrd(p, params["timeframe"] ?: "hour")
@@ -123,9 +161,15 @@ object DemoBackend {
             p.size == 5 && p[2] == "tasks" && p[4] == "status" -> taskStatus(p[3])
             p.size == 5 && p[2] == "tasks" && p[4] == "log" -> taskLog(p[3])
             p.size == 3 && p[2] == "storage" -> storageList(p[1], params["content"])
-            p.size == 3 && p[2] == "network" -> JsonArray(listOf("vmbr0", "vmbr1").map { buildJsonObject { put("iface", it); put("type", "bridge"); put("active", 1) } })
+            p.size == 3 && p[2] == "network" -> network(params["type"])
             p.size == 5 && p[2] == "storage" && p[4] == "content" ->
-                if (params["content"] == "vztmpl") vztmpl(p[3]) else backupList(p[3], params["vmid"]?.toIntOrNull())
+                when (params["content"]) {
+                    "vztmpl" -> vztmpl(p[3])
+                    "iso" -> JsonArray(isoList(p[3]))
+                    "backup" -> backupList(p[3], params["vmid"]?.toIntOrNull())
+                    null -> JsonArray(vztmpl(p[3]) + isoList(p[3]) + backupList(p[3], null))
+                    else -> JsonArray(emptyList())
+                }
             p.size == 3 && p[2] == "vzdump" -> vzdump(p[1], params)
             p.size >= 4 && (p[2] == "qemu" || p[2] == "lxc") -> guestRoute(method, p, params)
             p.lastOrNull() == "termproxy" -> throw PveApiException(0, "Mode démo : le terminal est simulé localement.")
@@ -138,7 +182,20 @@ object DemoBackend {
         val rest = p.drop(4)
         return when {
             rest == listOf("status", "current") -> guestStatus(g)
-            rest == listOf("config") -> guestConfig(g)
+            rest == listOf("config") && method == "PUT" -> {
+                val o = configEdits.getOrPut(g.vmid) { mutableMapOf() }
+                params.forEach { (k, v) -> if (k != "delete") o[k] = v }
+                params["delete"]?.split(',')?.forEach { o[it] = "" }
+                val i = guests.indexOf(g)
+                guests[i] = g.copy(cores = params["cores"]?.toIntOrNull() ?: g.cores, mem = params["memory"]?.toLongOrNull()?.let { it * 1024 * 1024 } ?: g.mem)
+                JsonNull
+            }
+            rest == listOf("resize") && method == "PUT" -> {
+                val add = params["size"]?.trimStart('+')?.trimEnd('G')?.toLongOrNull() ?: 0
+                val i = guests.indexOf(g); guests[i] = g.copy(disk = g.disk + add * GB)
+                JsonPrimitive(addTask(g.node, "resize", "${g.vmid}"))
+            }
+            rest == listOf("config") -> guestConfig(guests.first { it.vmid == g.vmid })
             rest == listOf("clone") && method == "POST" -> {
                 val id = params["newid"]?.toIntOrNull() ?: throw PveApiException(400, "newid")
                 if (guests.any { it.vmid == id }) throw PveApiException(400, "VMID $id déjà utilisé")
@@ -262,8 +319,73 @@ object DemoBackend {
         if (g.template) put("template", 1)
     }
 
-    private fun guestConfig(g: Guest) = buildJsonObject {
+    private val configEdits = mutableMapOf<Int, MutableMap<String, String>>()
+    private var backupJobOn = true
+    private val fwStore = mutableMapOf<String, MutableList<MutableMap<String, String>>>()
+    private val fwOpts = mutableMapOf<String, MutableMap<String, String>>()
+
+    private fun firewall(method: String, base: String, rest: List<String>, params: Map<String, String>): JsonElement {
+        val rules = fwStore.getOrPut(base) {
+            mutableListOf(
+                mutableMapOf("type" to "in", "action" to "ACCEPT", "proto" to "tcp", "dport" to "22", "source" to "192.168.1.0/24", "enable" to "1", "comment" to "SSH depuis le LAN"),
+                mutableMapOf("type" to "in", "action" to "ACCEPT", "macro" to "HTTPS", "enable" to "1"),
+                mutableMapOf("type" to "in", "action" to "DROP", "proto" to "icmp", "enable" to "0"),
+            )
+        }
+        val opts = fwOpts.getOrPut(base) { mutableMapOf("enable" to if (base == "cluster") "1" else "0", "policy_in" to "DROP", "policy_out" to "ACCEPT") }
+        return when {
+            rest == listOf("options") && method == "GET" -> buildJsonObject { opts.forEach { (k, v) -> put(k, v) } }
+            rest == listOf("options") && method == "PUT" -> { opts.putAll(params); JsonNull }
+            rest == listOf("rules") && method == "GET" -> JsonArray(rules.mapIndexed { i, r -> buildJsonObject { put("pos", i); r.forEach { (k, v) -> put(k, if (k == "enable") JsonPrimitive(v.toInt()) else JsonPrimitive(v)) } } })
+            rest == listOf("rules") && method == "POST" -> { rules.add(0, params.toMutableMap()); JsonNull }
+            rest.size == 2 && rest[0] == "rules" -> {
+                val i = rest[1].toInt()
+                if (method == "DELETE") rules.removeAt(i) else rules[i].putAll(params)
+                JsonNull
+            }
+            else -> throw PveApiException(501, "Mode démo : pare-feu « $rest » non simulé.")
+        }
+    }
+
+    private fun network(type: String?): JsonArray = JsonArray(listOf(
+        buildJsonObject { put("iface", "enp3s0"); put("type", "eth"); put("active", 1); put("autostart", 0) },
+        buildJsonObject { put("iface", "enp4s0"); put("type", "eth"); put("active", 0); put("autostart", 0) },
+        buildJsonObject { put("iface", "vmbr0"); put("type", "bridge"); put("active", 1); put("autostart", 1); put("cidr", "192.168.1.10/24"); put("gateway", "192.168.1.1"); put("bridge_ports", "enp3s0"); put("bridge_vlan_aware", "1") },
+        buildJsonObject { put("iface", "vmbr1"); put("type", "bridge"); put("active", 1); put("autostart", 1); put("cidr", "10.10.0.1/24"); put("bridge_ports", ""); put("comments", "Réseau interne des labs") },
+    ).filter { type == null || (type == "any_bridge" && it["type"]?.toString()?.contains("bridge") == true) })
+
+    private fun isoList(storage: String): List<JsonObject> =
+        if (storage != "local") emptyList() else listOf("debian-13.1.0-amd64-netinst.iso" to 754L, "ubuntu-24.04.3-live-server-amd64.iso" to 3100L, "virtio-win-0.1.271.iso" to 709L).map { (n, mb) ->
+            buildJsonObject { put("volid", "local:iso/$n"); put("content", "iso"); put("format", "iso"); put("size", mb * 1024 * 1024); put("ctime", now() - 30 * 86400) }
+        }
+
+    private fun restore(node: String, type: String, params: Map<String, String>): JsonElement {
+        val id = params["vmid"]?.toIntOrNull() ?: throw PveApiException(400, "vmid")
+        val existing = guests.firstOrNull { it.vmid == id }
+        if (existing != null && params["force"] != "1") throw PveApiException(400, "L'ID $id existe déjà")
+        if (existing == null) guests.add(Guest(id, "restaure-$id", type, node, if (params["start"] == "1") "running" else "stopped", 2, 2 * GB, 16 * GB, "", "l26"))
+        return JsonPrimitive(addTask(node, if (type == "lxc") "vzrestore" else "qmrestore", "$id"))
+    }
+
+    private fun createVm(node: String, params: Map<String, String>): JsonElement {
+        val id = params["vmid"]?.toIntOrNull() ?: throw PveApiException(400, "vmid")
+        if (guests.any { it.vmid == id }) throw PveApiException(400, "VMID $id déjà utilisé")
+        val disk = params["scsi0"]?.substringAfter(':')?.substringBefore(',')?.toLongOrNull() ?: 32
+        guests.add(Guest(id, params["name"] ?: "vm$id", "qemu", node, if (params["start"] == "1") "running" else "stopped",
+            params["cores"]?.toIntOrNull() ?: 2, (params["memory"]?.toLongOrNull() ?: 2048) * 1024 * 1024, disk * GB, "", params["ostype"] ?: "l26"))
+        return JsonPrimitive(addTask(node, "qmcreate", "$id"))
+    }
+
+    private fun guestConfig(g: Guest): JsonObject {
+        val base = baseConfig(g).toMutableMap()
+        configEdits[g.vmid]?.forEach { (k, v) -> if (v.isEmpty()) base.remove(k) else base[k] = JsonPrimitive(v) }
+        return JsonObject(base)
+    }
+
+    private fun baseConfig(g: Guest) = buildJsonObject {
         put("ostype", g.os)
+        if (g.type == "lxc") { put("rootfs", "local-lvm:vm-${g.vmid}-disk-0,size=${g.disk / GB}G"); put("swap", "512") }
+        else { put("scsi0", "local-lvm:vm-${g.vmid}-disk-0,iothread=1,size=${g.disk / GB}G"); put("sockets", "1"); put("agent", "1") }
         if (g.type == "lxc") put("hostname", g.name) else put("name", g.name)
         put("cores", g.cores); put("memory", g.mem / (1024 * 1024))
         put("net0", if (g.type == "lxc") "name=eth0,bridge=vmbr0,ip=dhcp,type=veth" else "virtio,bridge=vmbr0")
