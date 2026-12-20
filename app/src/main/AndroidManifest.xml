@@ -30,6 +30,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="pvemobile" android:host="add" />
             </intent-filter>
+            <!-- Raccourcis et tuile : pvemobile://open?sid=…[&node=…&type=…&vmid=…] -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="pvemobile" android:host="open" />
+            </intent-filter>
         </activity>
         <receiver
             android:name=".widget.ServersWidgetReceiver"
@@ -40,5 +46,16 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/servers_widget_info" />
         </receiver>
+        <service
+            android:name=".QuickTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Proxmox"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
     </application>
 </manifest>

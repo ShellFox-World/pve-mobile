@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Serveur stylisé (tuile de réglages rapides : monochrome) -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M4,3h16a1,1 0,0 1,1 1v5a1,1 0,0 1,-1 1H4A1,1 0,0 1,3 9V4A1,1 0,0 1,4 3zM4,14h16a1,1 0,0 1,1 1v5a1,1 0,0 1,-1 1H4a1,1 0,0 1,-1 -1v-5a1,1 0,0 1,1 -1zM7,5.5a1,1 0,1 0,0 2a1,1 0,1 0,0 -2zM7,16.5a1,1 0,1 0,0 2a1,1 0,1 0,0 -2z" />
+</vector>

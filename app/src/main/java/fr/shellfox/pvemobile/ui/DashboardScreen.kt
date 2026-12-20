@@ -3,6 +3,15 @@ package fr.shellfox.pvemobile.ui
 import fr.shellfox.pvemobile.tr
 import fr.shellfox.pvemobile.I18n
 import androidx.compose.foundation.clickable
+import fr.shellfox.pvemobile.api.wakeNode
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,8 +114,17 @@ fun DashboardScreen(
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf(tr("Nœuds"), tr("Invités"), tr("Stockage"), tr("Tâches"))
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var bulk by remember { mutableStateOf<Pair<String, List<Resource>>?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Raccourcis Android (appui long sur l'icône) vers les invités favoris de ce serveur.
+    LaunchedEffect(state.data?.resources?.size) {
+        state.data?.resources?.let { fr.shellfox.pvemobile.Shortcuts.publishFavorites(ctx, server, it) }
+    }
 
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         topBar = {
             Column {
                 TopAppBar(
@@ -137,12 +155,41 @@ fun DashboardScreen(
         ) {
             val data = state.data
             val err = state.error
+            bulk?.let { (action, list) ->
+                val label = when (action) { "start" -> tr("Démarrer"); "shutdown" -> tr("Éteindre"); else -> "Snapshot" }
+                ConfirmDialog(
+                    title = tr("%s %d invité(s) ?", label, list.size),
+                    text = list.joinToString(", ") { "${it.vmid} ${it.name}" }.take(600),
+                    confirm = label,
+                    onConfirm = {
+                        scope.launch {
+                            var ok = 0
+                            val stamp = java.time.LocalDateTime.now().toString().take(16).replace("-", "").replace(":", "").replace("T", "_")
+                            list.forEach { g ->
+                                val r = runCatching {
+                                    when (action) {
+                                        "snapshot" -> client.createSnapshot(g.node, g.guestType, g.vmid, "bulk_$stamp", tr("Snapshot groupé PVE Mobile"), false)
+                                        "start" -> if (!g.isRunning) client.guestAction(g.node, g.guestType, g.vmid, "start") else Unit
+                                        else -> if (g.isRunning) client.guestAction(g.node, g.guestType, g.vmid, "shutdown") else Unit
+                                    }
+                                }
+                                if (r.isSuccess) ok++
+                            }
+                            snackbar.showSnackbar(tr("%d/%d actions lancées", ok, list.size))
+                            state.refresh()
+                        }
+                    },
+                    onDismiss = { bulk = null },
+                )
+            }
             when {
                 err != null && data == null -> ErrorPanel(err, server) { state.refresh() }
                 data == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 else -> when (tab) {
-                    0 -> NodesTab(data.resources, onNode)
-                    1 -> GuestsTab(serverId, data.resources, onGuest)
+                    0 -> NodesTab(data.resources, onNode) { target ->
+                        scope.runAction(snackbar, tr("Paquet de réveil envoyé à %s", target), onDone = { state.refresh() }) { client.wakeNode(target) }
+                    }
+                    1 -> GuestsTab(serverId, data.resources, onGuest) { action, list -> bulk = action to list }
                     2 -> StorageTab(data.resources)
                     else -> TasksList(data.tasks, onTask)
                 }
@@ -152,7 +199,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun NodesTab(res: List<Resource>, onNode: (String) -> Unit) {
+private fun NodesTab(res: List<Resource>, onNode: (String) -> Unit, onWake: (String) -> Unit) {
     val nodes = res.filter { it.type == "node" }.sortedBy { it.name }
     val guests = res.filter { it.type == "qemu" || it.type == "lxc" }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
@@ -175,7 +222,11 @@ private fun NodesTab(res: List<Resource>, onNode: (String) -> Unit) {
                         UsageBar(tr("Disque racine"), frac(n.disk, n.maxdisk), "${bytes(n.disk)} / ${bytes(n.maxdisk)}")
                         Text(tr("Uptime %s", uptime(n.uptime)), style = MaterialTheme.typography.bodySmall)
                     } else {
-                        Text(tr("Hors ligne"), color = Red, style = MaterialTheme.typography.bodyMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(tr("Hors ligne"), color = Red, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            // Le paquet magique part d'un nœud allumé : inutile si tout le cluster est éteint.
+                            if (nodes.any { it.isRunning }) androidx.compose.material3.TextButton(onClick = { onWake(n.name) }) { Text(tr("Réveiller")) }
+                        }
                     }
                 }
             }
@@ -186,9 +237,11 @@ private fun NodesTab(res: List<Resource>, onNode: (String) -> Unit) {
 fun frac(a: Long, b: Long) = if (b <= 0) 0f else a.toFloat() / b
 
 @Composable
-private fun GuestsTab(serverId: String, res: List<Resource>, onGuest: (Resource) -> Unit) {
+private fun GuestsTab(serverId: String, res: List<Resource>, onGuest: (Resource) -> Unit, onBulk: (String, List<Resource>) -> Unit) {
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
+    var tag by rememberSaveable { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
     val prefs = fr.shellfox.pvemobile.data.AppPrefs.get(androidx.compose.ui.platform.LocalContext.current)
     val favs by prefs.favorites.collectAsState()
     fun isFav(g: Resource) = prefs.favKey(serverId, g.vmid) in favs
@@ -198,7 +251,8 @@ private fun GuestsTab(serverId: String, res: List<Resource>, onGuest: (Resource)
         when (filter) { 1 -> it.isRunning; 2 -> !it.isRunning && !it.template; 3 -> it.template; 4 -> isFav(it); else -> true }
     }.filter {
         query.isBlank() || it.name.contains(query, true) || it.vmid.toString().contains(query) || it.tags.contains(query, true)
-    }
+    }.filter { tag == null || tag in fr.shellfox.pvemobile.api.splitTags(it.tags) }
+    val allTags = all.flatMap { fr.shellfox.pvemobile.api.splitTags(it.tags) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             query, { query = it }, singleLine = true, placeholder = { Text(tr("Nom, VMID, tag…")) },
@@ -211,16 +265,41 @@ private fun GuestsTab(serverId: String, res: List<Resource>, onGuest: (Resource)
                 FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) })
             }
         }
+        if (allTags.isNotEmpty()) Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            allTags.forEach { t -> FilterChip(selected = tag == t, onClick = { tag = if (tag == t) null else t }, label = { Text("#$t") }) }
+        }
+        if (selected.isNotEmpty()) {
+            val sel = all.filter { it.id in selected && !it.template }
+            androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Default.Close, tr("Annuler la sélection")) }
+                    Text(tr("%d sélectionné(s)", sel.size), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    IconButton(onClick = { onBulk("start", sel); selected = emptySet() }) { Icon(Icons.Default.PlayArrow, tr("Démarrer")) }
+                    IconButton(onClick = { onBulk("shutdown", sel); selected = emptySet() }) { Icon(Icons.Default.PowerSettingsNew, tr("Éteindre")) }
+                    IconButton(onClick = { onBulk("snapshot", sel); selected = emptySet() }) { Icon(Icons.Default.CameraAlt, "Snapshot") }
+                    IconButton(onClick = { selected = shown.filter { !it.template }.map { it.id }.toSet() }) { Icon(Icons.Default.SelectAll, tr("Tout sélectionner")) }
+                }
+            }
+        }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
-            items(shown, key = { it.id }) { g -> GuestRow(g, favorite = isFav(g)) { onGuest(g) } }
+            items(shown, key = { it.id }) { g ->
+                GuestRow(
+                    g, favorite = isFav(g), selected = g.id in selected,
+                    onLongClick = { if (!g.template) selected = if (g.id in selected) selected - g.id else selected + g.id },
+                ) { if (selected.isNotEmpty()) { if (!g.template) selected = if (g.id in selected) selected - g.id else selected + g.id } else onGuest(g) }
+            }
         }
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun GuestRow(g: Resource, favorite: Boolean = false, onClick: () -> Unit) {
+fun GuestRow(g: Resource, favorite: Boolean = false, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .then(if (selected) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

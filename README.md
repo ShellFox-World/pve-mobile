@@ -96,6 +96,17 @@ Chaque tag `v*` publie l'APK dans les Releases.
 
 [GPL-3.0](LICENSE) © ShellFox
 
+### Nouveautés 1.5
+
+- **Recherche globale** sur tous les serveurs : nom, ID, #tag, nœud, et IP des invités allumés.
+- **Dans l'invité** : IP (copiables), OS et occupation des systèmes de fichiers via l'agent QEMU ; IP des conteneurs.
+- **Disques et ZFS** : santé SMART, usure des SSD, attributs critiques, état des pools et des vdevs.
+- **Journal** du nœud : journal systemd ou syslog par service, filtre texte et « erreurs seulement ».
+- **Actions groupées** : appui long sur un invité pour en sélectionner plusieurs, puis démarrer, éteindre ou snapshotter.
+- **Tags et notes** : modification, suggestions, filtre par tag dans la liste.
+- **Wake-on-LAN** : MAC de réveil enregistrée par nœud, bouton « Réveiller » sur un nœud hors ligne.
+- **Raccourcis Android** vers les invités favoris (appui long sur l'icône) et tuile de réglages rapides.
+
 ### Nouveautés 1.4
 
 - **Console VM au tactile** : barre de touches (Ctrl, Alt, Échap, Tab, flèches, F1-F12, Ctrl+Alt+Suppr), champ de saisie, plein écran paysage. Le flux VNC passe par l'appli (certificat épinglé).

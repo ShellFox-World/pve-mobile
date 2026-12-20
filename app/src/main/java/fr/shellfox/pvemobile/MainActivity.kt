@@ -6,6 +6,8 @@ import android.os.Build
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import fr.shellfox.pvemobile.ui.PveTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import fr.shellfox.pvemobile.ui.AppStoreScreen
 import fr.shellfox.pvemobile.ui.decodeOpts
 import fr.shellfox.pvemobile.ui.LockGate
@@ -42,6 +44,7 @@ class MainActivity : FragmentActivity() {
 
     private fun handleLink(intent: android.content.Intent?) {
         intent?.data?.toString()?.takeIf { it.startsWith("pvemobile://add") }?.let { fr.shellfox.pvemobile.data.QrLink.pending.value = it }
+        intent?.data?.takeIf { it.scheme == "pvemobile" && it.host == "open" }?.let { Shortcuts.pendingOpen.value = it }
     }
 
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -63,16 +66,40 @@ fun AppNav() {
     val nav = rememberNavController()
     val back: () -> Unit = { nav.popBackStack() }
 
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val open by Shortcuts.pendingOpen.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        Shortcuts.publishServers(ctx, fr.shellfox.pvemobile.data.ServerStore.get(ctx).servers.value)
+    }
+    androidx.compose.runtime.LaunchedEffect(open) {
+        val u = open ?: return@LaunchedEffect
+        Shortcuts.pendingOpen.value = null
+        val sid = u.getQueryParameter("sid") ?: return@LaunchedEffect
+        if (fr.shellfox.pvemobile.data.ServerStore.get(ctx).get(sid) == null) return@LaunchedEffect
+        nav.popBackStack("servers", inclusive = false)
+        nav.navigate("server/$sid")
+        val vmid = u.getQueryParameter("vmid"); val node = u.getQueryParameter("node"); val type = u.getQueryParameter("type")
+        if (vmid != null && node != null && type != null) nav.navigate("guest/$sid/${enc(node)}/$type/$vmid")
+    }
+
     NavHost(nav, startDestination = "servers") {
         composable("servers") {
             ServerListScreen(
                 onOpen = { nav.navigate("server/$it") },
                 onEdit = { id -> nav.navigate(if (id == null) "edit" else "edit?id=$id") },
                 onSettings = { nav.navigate("settings") },
+                onSearch = { nav.navigate("search") },
                 onQr = { link -> fr.shellfox.pvemobile.data.QrLink.pending.value = null; nav.navigate("edit?qr=${enc(link)}") },
             )
         }
         composable("settings") { SettingsScreen(onBack = back) }
+        composable("search") {
+            fr.shellfox.pvemobile.ui.SearchScreen(
+                onBack = back,
+                onGuest = { sid, g -> nav.navigate("guest/$sid/${enc(g.node)}/${g.type}/${g.vmid}") },
+                onNode = { sid, n -> nav.navigate("node/$sid/${enc(n)}") },
+            )
+        }
         composable(
             "edit?id={id}&qr={qr}",
             arguments = listOf(
@@ -110,6 +137,8 @@ fun AppNav() {
                 onShell = { nav.navigate("console/$sid/${enc(node)}/shell/0") },
                 onUpgrade = { nav.navigate("console/$sid/${enc(node)}/upgrade/0") },
                 onAppStore = { nav.navigate("appstore/$sid/${enc(node)}") },
+                onDisks = { nav.navigate("disks/$sid/${enc(node)}") },
+                onLog = { nav.navigate("log/$sid/${enc(node)}") },
                 onStorage = { nav.navigate("storage/$sid/${enc(node)}") },
                 onFirewall = { nav.navigate("firewall/$sid?base=${enc("/nodes/$node")}&label=${enc(node)}") },
             )
@@ -126,6 +155,8 @@ fun AppNav() {
             val a = e.arguments!!
             fr.shellfox.pvemobile.ui.FirewallScreen(a.getString("sid")!!, a.getString("base")!!, a.getString("label")!!, onBack = back)
         }
+        composable("disks/{sid}/{node}") { e -> fr.shellfox.pvemobile.ui.DisksScreen(e.arguments!!.getString("sid")!!, e.arguments!!.getString("node")!!, onBack = back) }
+        composable("log/{sid}/{node}") { e -> fr.shellfox.pvemobile.ui.LogScreen(e.arguments!!.getString("sid")!!, e.arguments!!.getString("node")!!, onBack = back) }
         composable("cluster/{sid}") { e -> fr.shellfox.pvemobile.ui.ClusterScreen(e.arguments!!.getString("sid")!!, onBack = back) }
         composable("scheduler/{sid}") { e -> fr.shellfox.pvemobile.ui.SchedulerScreen(e.arguments!!.getString("sid")!!, onBack = back) }
         composable("appstore/{sid}/{node}") { e ->

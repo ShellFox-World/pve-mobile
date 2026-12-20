@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.unit.dp
 import fr.shellfox.pvemobile.api.PveClient
@@ -64,6 +66,8 @@ fun NodeScreen(
     onAppStore: () -> Unit = {},
     onStorage: () -> Unit = {},
     onFirewall: () -> Unit = {},
+    onDisks: () -> Unit = {},
+    onLog: () -> Unit = {},
 ) {
     val server = rememberServer(serverId) ?: return
     val client = remember(server) { PveClient(server) }
@@ -128,6 +132,7 @@ fun NodeScreen(
                             }
                         }
                         item { HistorySection(client, "/nodes/$node", isNode = true) }
+                        item { WolSection(client, node, snackbar) }
                         item {
                             SectionCard(tr("Actions du nœud")) {
                                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -137,6 +142,8 @@ fun NodeScreen(
                                     AssistChip(onClick = { createVm = true }, label = { Text(tr("Nouvelle VM")) }, leadingIcon = { Icon(Icons.Default.Add, null) })
                                     AssistChip(onClick = onStorage, label = { Text(tr("Stockage et réseau")) }, leadingIcon = { Icon(Icons.Default.Storage, null) })
                                     AssistChip(onClick = onFirewall, label = { Text(tr("Pare-feu")) }, leadingIcon = { Icon(Icons.Default.Shield, null) })
+                                    AssistChip(onClick = onDisks, label = { Text(tr("Disques et ZFS")) }, leadingIcon = { Icon(Icons.Default.Album, null) })
+                                    AssistChip(onClick = onLog, label = { Text(tr("Journal")) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Article, null) })
                                     AssistChip(onClick = { confirm = "reboot" }, label = { Text(tr("Redémarrer")) }, leadingIcon = { Icon(Icons.Default.RestartAlt, null) })
                                     AssistChip(onClick = { confirm = "shutdown" }, label = { Text(tr("Éteindre")) }, leadingIcon = { Icon(Icons.Default.PowerSettingsNew, null, tint = Red) })
                                 }

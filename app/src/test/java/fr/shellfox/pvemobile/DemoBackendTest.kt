@@ -120,3 +120,32 @@ class DemoLot4Test {
         assertTrue(runCatching { c.cephStatus() }.isFailure)
     }
 }
+
+class DemoLot5Test {
+    private val c = PveClient(ServerConfig.demo())
+
+    @Test fun agentDisquesJournal() = runBlocking {
+        val vm = c.resources().first { it.type == "qemu" && it.isRunning }
+        assertTrue(c.guestIps(vm.node, GuestType.QEMU, vm.vmid).first().startsWith("192.168.1."))
+        assertNotNull(c.agentOsInfo(vm.node, vm.vmid)?.str("pretty-name"))
+        assertEquals(1, c.agentFsInfo(vm.node, vm.vmid).size)
+        val ct = c.resources().first { it.type == "lxc" && it.isRunning }
+        assertTrue(c.guestIps(ct.node, GuestType.LXC, ct.vmid).isNotEmpty())
+        assertEquals(3, c.nodeDisks("pve-alpha").size)
+        assertEquals("FAILED", c.diskSmart("pve-alpha", "/dev/sdb").str("health"))
+        assertEquals("DEGRADED", c.zfsPools("pve-alpha")[0].str("health"))
+        assertTrue(c.journal("pve-alpha").size > 50)
+        assertTrue(c.syslog("pve-alpha", service = "pveproxy").all { it.t.contains("pveproxy") })
+    }
+
+    @Test fun tagsNotesWol() = runBlocking {
+        val g = c.resources().first { it.type == "lxc" }
+        c.setTagsAndNotes(g.node, GuestType.LXC, g.vmid, listOf("web", "prod"), "Serveur web")
+        val cfg = c.guestConfig(g.node, GuestType.LXC, g.vmid)
+        assertEquals("web;prod", cfg.str("tags")); assertEquals("Serveur web", cfg.str("description"))
+        assertEquals(listOf("a", "b", "c"), splitTags("a;b, c"))
+        assertNull(c.nodeWolMac("pve-alpha"))
+        c.setNodeWolMac("pve-alpha", "AA:BB:CC:DD:EE:FF"); assertEquals("AA:BB:CC:DD:EE:FF", c.nodeWolMac("pve-alpha"))
+        assertEquals("AA:BB:CC:DD:EE:FF", c.wakeNode("pve-alpha"))
+    }
+}

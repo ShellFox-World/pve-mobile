@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MoveUp
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -124,6 +125,7 @@ fun GuestScreen(
     var backupDialog by remember { mutableStateOf(false) }
     var cloneDialog by remember { mutableStateOf(false) }
     var hwDialog by remember { mutableStateOf(false) }
+    var tagsDialog by remember { mutableStateOf(false) }
     var restoreOf by remember { mutableStateOf<fr.shellfox.pvemobile.api.BackupFile?>(null) }
     var migrateDialog by remember { mutableStateOf(false) }
     var snapAction by remember { mutableStateOf<Pair<String, Snapshot>?>(null) }
@@ -214,9 +216,12 @@ fun GuestScreen(
                                 ActionChip(tr("Migrer"), Icons.Default.MoveUp, null) { migrateDialog = true }
                                 ActionChip(tr("Matériel"), Icons.Default.Memory, null) { hwDialog = true }
                                 ActionChip(tr("Pare-feu"), Icons.Default.Shield, null, onFirewall)
+                                ActionChip(tr("Tags et notes"), Icons.AutoMirrored.Filled.Label, null) { tagsDialog = true }
                             }
                         }
                     }
+
+                    item { GuestInsideSection(client, node, type, vmid, running) }
 
                     item { HistorySection(client, "/nodes/$node/${type.api}/$vmid", isNode = false) }
 
@@ -303,6 +308,18 @@ fun GuestScreen(
         )
     }
 
+    if (tagsDialog) {
+        val cfg = state.data?.config
+        val known = remember { mutableStateOf(emptyList<String>()) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            known.value = runCatching { client.resources().flatMap { fr.shellfox.pvemobile.api.splitTags(it.tags) }.distinct().sorted() }.getOrDefault(emptyList())
+        }
+        TagsNotesDialog(client, node, type, vmid, name, cfg?.str("tags").orEmpty(), cfg?.str("description").orEmpty(), known.value,
+            onDismiss = { tagsDialog = false }) { job ->
+            tagsDialog = false
+            scope.runAction(snackbar, tr("Tags et notes enregistrés"), onDone = { state.refresh() }) { job() }
+        }
+    }
     if (hwDialog) {
         val running = state.data?.status?.str("status") == "running"
         HardwareDialog(client, node, type, vmid, name, running, onDismiss = { hwDialog = false }) { job ->

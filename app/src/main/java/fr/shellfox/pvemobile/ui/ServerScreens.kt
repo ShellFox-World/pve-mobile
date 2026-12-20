@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dns
@@ -68,7 +69,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit, onSettings: () -> Unit, onQr: (String) -> Unit = {}) {
+fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit, onSettings: () -> Unit, onQr: (String) -> Unit = {}, onSearch: () -> Unit = {}) {
     var showAbout by remember { mutableStateOf(false) }
     if (showAbout) AboutDialog(onDismiss = { showAbout = false })
     val store = ServerStore.get(LocalContext.current)
@@ -81,6 +82,7 @@ fun ServerListScreen(onOpen: (String) -> Unit, onEdit: (String?) -> Unit, onSett
             TopAppBar(
                 title = { Text(tr("Serveurs Proxmox")) },
                 actions = {
+                    if (servers.size > 0) IconButton(onClick = onSearch) { Icon(Icons.Default.Search, tr("Rechercher partout")) }
                     IconButton(onClick = { showAbout = true }) { Icon(Icons.Outlined.Info, tr("À propos")) }
                     IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, tr("Réglages")) }
                 },

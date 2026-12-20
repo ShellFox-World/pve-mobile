@@ -116,6 +116,54 @@ object DemoBackend {
                 if (params["restore"] == "1") restore(p[1], "lxc", params) else createCt(p[1], params)
             p.size == 3 && p[2] == "qemu" && method == "POST" ->
                 if (params["archive"] != null) restore(p[1], "qemu", params) else createVm(p[1], params)
+            p.size == 4 && p[2] == "disks" && p[3] == "list" -> buildJsonArray {
+                add(buildJsonObject { put("devpath", "/dev/nvme0n1"); put("model", "Samsung SSD 980 PRO 1TB"); put("serial", "S5GXNF0R123456"); put("size", 1000 * GB); put("type", "nvme"); put("health", "PASSED"); put("wearout", 94); put("used", "LVM") })
+                add(buildJsonObject { put("devpath", "/dev/sda"); put("model", "WDC WD40EFRX-68N32N0"); put("serial", "WD-WCC7K1234567"); put("size", 4000 * GB); put("type", "hdd"); put("health", "PASSED"); put("wearout", "N/A"); put("used", "ZFS") })
+                add(buildJsonObject { put("devpath", "/dev/sdb"); put("model", "WDC WD40EFRX-68N32N0"); put("serial", "WD-WCC7K7654321"); put("size", 4000 * GB); put("type", "hdd"); put("health", "FAILED"); put("wearout", "N/A"); put("used", "ZFS") })
+            }
+            p.size == 4 && p[2] == "disks" && p[3] == "smart" -> buildJsonObject {
+                put("health", if (params["disk"] == "/dev/sdb") "FAILED" else "PASSED"); put("type", "ata")
+                put("attributes", buildJsonArray {
+                    listOf(Triple(5, "Reallocated_Sector_Ct", if (params["disk"] == "/dev/sdb") "184" else "0"), Triple(9, "Power_On_Hours", "21877"),
+                        Triple(194, "Temperature_Celsius", "36"), Triple(197, "Current_Pending_Sector", if (params["disk"] == "/dev/sdb") "12" else "0")).forEach { (id, n, raw) ->
+                        add(buildJsonObject { put("id", id); put("name", n); put("raw", raw); put("value", "100"); put("fail", if (params["disk"] == "/dev/sdb" && id == 5) "FAILING_NOW" else "-") })
+                    }
+                })
+            }
+            p.size == 4 && p[2] == "disks" && p[3] == "zfs" -> buildJsonArray {
+                add(buildJsonObject { put("name", "tank"); put("size", 4000 * GB); put("alloc", 2700 * GB); put("free", 1300 * GB); put("frag", 12); put("dedup", "1.00"); put("health", "DEGRADED") })
+            }
+            p.size == 5 && p[2] == "disks" && p[3] == "zfs" -> buildJsonObject {
+                put("name", p[4]); put("state", "DEGRADED"); put("status", "One or more devices are faulted in response to persistent errors.")
+                put("action", "Replace the faulted device, or use 'zpool clear' to mark the device repaired."); put("scan", "scrub repaired 0B in 05:12:44 with 0 errors on Sun Dec 13 05:36:45 2026"); put("errors", "No known data errors")
+                put("children", buildJsonArray {
+                    add(buildJsonObject { put("name", "mirror-0"); put("state", "DEGRADED"); put("children", buildJsonArray {
+                        add(buildJsonObject { put("name", "ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1234567"); put("state", "ONLINE") })
+                        add(buildJsonObject { put("name", "ata-WDC_WD40EFRX-68N32N0_WD-WCC7K7654321"); put("state", "FAULTED"); put("read", 3); put("cksum", 41) })
+                    }) })
+                })
+            }
+            p.size == 3 && (p[2] == "syslog" || p[2] == "journal") -> {
+                val svc = params["service"]
+                val lines = (0 until 120).map { i ->
+                    val t = java.time.LocalDateTime.now().minusMinutes((120 - i).toLong()).toString().take(19).replace('T', ' ')
+                    when {
+                        i % 37 == 0 -> "$t ${p[1]} pvedaemon[1234]: <root@pam> end task UPID:${p[1]}:vzdump: job errors"
+                        i % 23 == 0 -> "$t ${p[1]} kernel: ata2.00: failed command: READ FPDMA QUEUED"
+                        i % 5 == 0 -> "$t ${p[1]} pveproxy[2201]: worker 2210 finished"
+                        i % 7 == 0 -> "$t ${p[1]} pvescheduler[3301]: starting task UPID:${p[1]}:replicate"
+                        else -> "$t ${p[1]} systemd[1]: Started session-$i.scope - Session $i of User root."
+                    }
+                }.filter { svc == null || it.contains(svc) }
+                if (p[2] == "journal") JsonArray(lines.map { JsonPrimitive(it) })
+                else JsonArray(lines.mapIndexed { i, l -> buildJsonObject { put("n", i + 1); put("t", l) } })
+            }
+            p.size == 3 && p[2] == "config" && p[0] == "nodes" ->
+                if (method == "GET") buildJsonObject { wolMacs[p[1]]?.let { put("wakeonlan", it) } } else { params["wakeonlan"]?.let { wolMacs[p[1]] = it }; JsonNull }
+            p.size == 3 && p[2] == "wakeonlan" -> {
+                if (wolMacs[p[1]] == null) throw PveApiException(500, "node '${p[1]}' has no wakeonlan configuration")
+                JsonPrimitive(wolMacs[p[1]]!!)
+            }
             p.contains("firewall") -> firewall(method, p.subList(0, p.indexOf("firewall")).joinToString("/"), p.drop(p.indexOf("firewall") + 1), params)
             path == "/cluster/ceph/status" -> throw PveApiException(500, "binary not installed: /usr/bin/ceph-mon")
             path == "/cluster/ha/status/current" -> buildJsonArray {
@@ -182,6 +230,22 @@ object DemoBackend {
         val rest = p.drop(4)
         return when {
             rest == listOf("status", "current") -> guestStatus(g)
+            rest == listOf("agent", "network-get-interfaces") -> {
+                if (g.status != "running") throw PveApiException(500, "VM ${g.vmid} is not running")
+                buildJsonObject { put("result", buildJsonArray {
+                    add(buildJsonObject { put("name", "lo"); put("ip-addresses", buildJsonArray { add(buildJsonObject { put("ip-address", "127.0.0.1"); put("prefix", 8) }) }) })
+                    add(buildJsonObject { put("name", "eth0"); put("hardware-address", "bc:24:11:4a:${(g.vmid % 100).toString().padStart(2, '0')}:01")
+                        put("ip-addresses", buildJsonArray { add(buildJsonObject { put("ip-address", "192.168.1.${g.vmid % 200 + 20}"); put("ip-address-type", "ipv4"); put("prefix", 24) }) }) })
+                }) }
+            }
+            rest == listOf("agent", "get-osinfo") -> buildJsonObject { put("result", buildJsonObject { put("pretty-name", if (g.os.startsWith("win")) "Windows Server 2022 Standard" else "Debian GNU/Linux 13 (trixie)"); put("kernel-release", "6.12.43+deb13-amd64") }) }
+            rest == listOf("agent", "get-fsinfo") -> buildJsonObject { put("result", buildJsonArray {
+                add(buildJsonObject { put("mountpoint", "/"); put("type", "ext4"); put("total-bytes", g.disk); put("used-bytes", g.disk * 42 / 100) })
+            }) }
+            rest == listOf("interfaces") -> buildJsonArray {
+                add(buildJsonObject { put("name", "lo"); put("inet", "127.0.0.1/8") })
+                add(buildJsonObject { put("name", "eth0"); put("hwaddr", "bc:24:11:00:${g.vmid % 100}:02"); put("inet", "192.168.1.${g.vmid % 200 + 20}/24") })
+            }
             rest == listOf("config") && method == "PUT" -> {
                 val o = configEdits.getOrPut(g.vmid) { mutableMapOf() }
                 params.forEach { (k, v) -> if (k != "delete") o[k] = v }
@@ -321,6 +385,7 @@ object DemoBackend {
 
     private val configEdits = mutableMapOf<Int, MutableMap<String, String>>()
     private var backupJobOn = true
+    private val wolMacs = mutableMapOf("pve-beta" to "AA:BB:CC:11:22:33")
     private val fwStore = mutableMapOf<String, MutableList<MutableMap<String, String>>>()
     private val fwOpts = mutableMapOf<String, MutableMap<String, String>>()
 
