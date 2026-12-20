@@ -132,6 +132,12 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                 flush()
                             }
                             WebView(context).apply {
+                                // Sans ça, la WebView se mesure en wrap_content : hauteur de page nulle,
+                                // et noVNC (tout en height:100%) dessine dans un conteneur de 0 px.
+                                layoutParams = android.view.ViewGroup.LayoutParams(
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 setBackgroundColor(android.graphics.Color.BLACK)
@@ -234,7 +240,8 @@ if(!c.offsetWidth&&c.width){
     if(cs.visibility==='hidden'){why.push((e.id||e.tagName)+':hidden');e.style.setProperty('visibility','visible','important');}
     if(e!==c&&e.offsetHeight===0){why.push((e.id||e.tagName)+':h0');e.style.setProperty('height','100%','important');}
   }
-  document.documentElement.style.height='100%';document.body.style.height='100%';
+  var H=(innerHeight||screen.height)+'px';
+  document.documentElement.style.setProperty('height',H,'important');document.body.style.setProperty('height',H,'important');
   if(!c.style.width||c.style.width==='0px'){c.style.width='100%';c.style.height='auto';}
   window.dispatchEvent(new Event('resize'));
   r+=' (masqué → '+(why.join(',')||'?')+')';
