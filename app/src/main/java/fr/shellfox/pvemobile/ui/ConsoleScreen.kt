@@ -101,13 +101,16 @@ fun ConsoleScreen(serverId: String, node: String, kind: String, vmid: Int, onBac
                                 val br = bridge; val wv = webView
                                 if (br != null && wv != null) {
                                     wv.evaluateJavascript(DIAG_JS) { r ->
-                                        diag = "${br.state} · ↓ ${br.bytesIn.get() / 1024} Ko ↑ ${br.bytesOut.get() / 1024} Ko · " + r.trim('"')
+                                        // Le script rétablit l'écran au besoin ; on n'affiche une ligne que si ça coince.
+                                        val info = r.trim('"')
+                                        diag = if (br.state == "connecté" && !info.contains("masqué")) ""
+                                        else "${br.state} · ↓ ${br.bytesIn.get() / 1024} Ko · " + info.substringBefore(" @")
                                     }
                                 }
                                 kotlinx.coroutines.delay(1000)
                             }
                         }
-                        if (diag.isNotEmpty()) Text(diag, style = MaterialTheme.typography.labelSmall, maxLines = 4)
+                        if (diag.isNotEmpty()) Text(diag, style = MaterialTheme.typography.labelSmall, maxLines = 2)
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Retour")) } },
